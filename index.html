@@ -671,6 +671,22 @@
             { id: 'ruby_essence', name: '紅寶精粹', emoji: '💎', sellPrice: 90 }
         ];
 
+        // 地下城怪物種類表（emoji、名稱、基礎HP、基礎攻擊傷害倍率、侵略距離、移動速度）
+        const MOB_TYPES = [
+            { emoji:'👺', name:'哥布林',      baseHp: 60,  atkMult:0.7,  aggroDist:5.5, speed:0.06  },
+            { emoji:'💀', name:'骷髏戰士',    baseHp: 80,  atkMult:0.9,  aggroDist:5.0, speed:0.055 },
+            { emoji:'🧟', name:'殭屍',        baseHp:120,  atkMult:1.0,  aggroDist:4.5, speed:0.04  },
+            { emoji:'🐺', name:'惡狼',        baseHp: 70,  atkMult:1.1,  aggroDist:7.0, speed:0.09  },
+            { emoji:'🦇', name:'吸血蝠',      baseHp: 50,  atkMult:0.8,  aggroDist:6.5, speed:0.10  },
+            { emoji:'🕷️', name:'毒蜘蛛',      baseHp: 65,  atkMult:1.0,  aggroDist:5.0, speed:0.07  },
+            { emoji:'👹', name:'魔域爪牙',    baseHp: 90,  atkMult:1.2,  aggroDist:5.5, speed:0.065 },
+            { emoji:'🐉', name:'幼龍',        baseHp:180,  atkMult:1.8,  aggroDist:6.0, speed:0.05  },
+            { emoji:'🧙', name:'黑魔法師',    baseHp: 85,  atkMult:1.5,  aggroDist:7.5, speed:0.045 },
+            { emoji:'🗿', name:'石像鬼',      baseHp:200,  atkMult:1.3,  aggroDist:4.0, speed:0.035 },
+            { emoji:'👁️', name:'惡眼',        baseHp: 75,  atkMult:1.4,  aggroDist:8.0, speed:0.05  },
+            { emoji:'🐍', name:'巨蟒',        baseHp:110,  atkMult:1.1,  aggroDist:5.5, speed:0.06  },
+        ];
+
         function generateStageMobs(layer) {
             mobs.forEach(m => { scene.remove(m.sprite); scene.remove(m.ring); }); mobs = [];
             if (layer === 0) {
@@ -687,17 +703,35 @@
             activeObstacles = dungeonObstacles;
             floorMesh.material.color.setHex(FLOOR_COLOR_DUNGEON);
             scene.background.setHex(SKY_COLOR_DUNGEON);
-            portalSprite.position.set(0, 0.9, -22); portalRing.position.set(0, 0.02, -22); // 地下城傳送點固定在更深處
+            portalSprite.position.set(0, 0.9, -22); portalRing.position.set(0, 0.02, -22);
 
             const scaleFactor = Math.pow(1.25, layer - 1);
-            for (let i = 0; i < 8; i++) {
-                const angle = (i / 8) * Math.PI * 2 + Math.random()*0.4; const radius = 8 + Math.random()*7;
+            // 高層才會出現的精英/稀有怪（索引 7~11：幼龍、黑魔法師、石像鬼、惡眼、巨蟒）
+            const ELITE_FROM_LAYER = 3;
+            const mobCount = Math.min(6 + layer, 14); // 越深層怪物越多，上限 14 隻
+            for (let i = 0; i < mobCount; i++) {
+                const angle = (i / mobCount) * Math.PI * 2 + Math.random()*0.5;
+                const radius = 8 + Math.random()*7;
                 const sx = Math.cos(angle)*radius; const sz = Math.sin(angle)*radius - 11;
+
+                // 依層數從怪物池中選型：低層以普通怪為主，高層開放精英怪出現
+                const poolEnd = layer >= ELITE_FROM_LAYER ? MOB_TYPES.length : 7;
+                const typeIdx = Math.floor(Math.random() * poolEnd);
+                const t = MOB_TYPES[typeIdx];
+
                 const mObj = {
-                    id: i+1, name: `魔域爪牙 (L.${layer})`, hp: Math.floor(90*scaleFactor), maxHp: Math.floor(90*scaleFactor),
-                    startX: sx, startZ: sz, sprite: createEmojiSprite('👹', 1.4), ring: createSelectionRing(0xff3333, 0.65),
-                    aggro: false, patrolTarget: null, patrolWaitTimer: Math.random()*30, bobOffset: Math.random()*5,
-                    atkTimer: 0 // 攻擊冷卻計時器（單位：毫秒），歸零才能再打一次
+                    id: i+1,
+                    name: `${t.name} (L.${layer})`,
+                    hp: Math.floor(t.baseHp * scaleFactor),
+                    maxHp: Math.floor(t.baseHp * scaleFactor),
+                    atkMult: t.atkMult,
+                    aggroDist: t.aggroDist,
+                    speed: t.speed,
+                    startX: sx, startZ: sz,
+                    sprite: createEmojiSprite(t.emoji, 1.4),
+                    ring: createSelectionRing(0xff3333, 0.65),
+                    aggro: false, patrolTarget: null,
+                    patrolWaitTimer: Math.random()*30, bobOffset: Math.random()*5, atkTimer: 0
                 };
                 mObj.sprite.position.set(sx, 0.8, sz); mObj.ring.position.set(sx, 0, sz);
                 scene.add(mObj.sprite); scene.add(mObj.ring); mobs.push(mObj);
@@ -999,6 +1033,25 @@
             }
         }
 
+        // ⚔️ 自動攻擊：每幀檢查，若有存活怪物在攻擊範圍內且無冷卻，自動觸發攻擊
+        const AUTO_ATTACK_RANGE = 3.5; // 自動攻擊觸發距離（略大於手動攻擊距離 2.3，讓玩家提早開打）
+        function autoAttackNearbyMob() {
+            if (player.currentLayer === 0) return; // 營地不自動攻擊
+            if (attackCooldown) return;             // 攻擊冷卻中，跳過
+            if (player.hp <= 0) return;
+            // 找出最近的存活怪物，若在範圍內就自動攻擊
+            let nearest = null; let nearestDist = AUTO_ATTACK_RANGE;
+            mobs.forEach(m => {
+                if (m.hp <= 0) return;
+                const d = playerSprite.position.distanceTo(m.sprite.position);
+                if (d < nearestDist) { nearestDist = d; nearest = m; }
+            });
+            if (nearest) {
+                if (player.target !== nearest) selectMob(nearest); // 自動鎖定目標
+                triggerAttack();
+            }
+        }
+
         // --- 9. 動態 AI 漫步排程 ---
         setInterval(() => {
             if (player.currentLayer === 0) {
@@ -1023,14 +1076,14 @@
             mobs.forEach(m => {
                 if (m.hp <= 0) return;
                 let dist = playerSprite.position.distanceTo(m.sprite.position);
-                if (dist < 6.0) m.aggro = true;
+                if (dist < m.aggroDist) m.aggro = true;
 
                 if (m.aggro) {
                     if (dist < 1.6) {
-                        m.atkTimer -= 100; // 每個 tick (100ms) 倒數一次
+                        m.atkTimer -= 100;
                         if (m.atkTimer <= 0) {
-                            m.atkTimer = 3000; // 重設冷卻：怪物固定每 3 秒才攻擊一次
-                            let dmg = Math.max(1, Math.floor(10 * Math.pow(1.2, player.currentLayer - 1)) - player.defense);
+                            m.atkTimer = 3000;
+                            let dmg = Math.max(1, Math.floor(10 * m.atkMult * Math.pow(1.2, player.currentLayer - 1)) - player.defense);
                             player.hp = Math.max(0, player.hp - dmg); updateStatsUI();
                             popDmgText(getScreenPosition(playerSprite.position).x, getScreenPosition(playerSprite.position).y+20, dmg, 'mob-dmg');
                             if(player.hp<=0){ player.currentLayer=0; generateStageMobs(0); playerSprite.position.set(0,0.8,2); player.hp=player.maxHp; updateStatsUI(); }
@@ -1038,7 +1091,7 @@
                     } else {
                         m.atkTimer = 3000;
                         const chaseDir = new THREE.Vector3().subVectors(playerSprite.position, m.sprite.position).normalize();
-                        moveSpriteWithCollision(m.sprite, chaseDir.x * 0.065, chaseDir.z * 0.065, 0.4);
+                        moveSpriteWithCollision(m.sprite, chaseDir.x * m.speed, chaseDir.z * m.speed, 0.4);
                     }
                 } else {
                     m.patrolWaitTimer--;
@@ -1308,6 +1361,9 @@
 
             // 🎵 依目前所在營地／地下城，更新背景配樂的淡入淡出
             updateBgmZone();
+
+            // ⚔️ 自動攻擊：玩家靠近怪物時自動觸發攻擊，不需手動點擊
+            autoAttackNearbyMob();
 
             if (player.exp >= 100) { player.exp = 0; player.lv++; document.getElementById('playerLv').innerText = player.lv; printLog(`🎊 突破升級至 Lv.${player.lv}！`); }
             document.getElementById('expPercent').innerText = player.exp.toFixed(2) + "%";

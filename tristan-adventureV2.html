@@ -1,0 +1,1973 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>崔斯特冒險功 Tristan's Adventure - Multiplayer Edition</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.4.7/peerjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; margin: 0; padding: 0; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background-color: #050403; font-family: 'Arial', sans-serif; }
+        #gameCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+        
+        /* 📡 動態邊緣雷達指引樣式 📡 */
+        .radar-indicator {
+            position: absolute;
+            width: 44px;
+            height: 44px;
+            background: rgba(20, 15, 10, 0.85);
+            border: 2px solid #ffd700;
+            border-radius: 50%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            color: #fff;
+            pointer-events: none;
+            z-index: 80;
+            box-shadow: 0 0 8px rgba(255, 215, 0, 0.6);
+            transform: translate(-50%, -50%);
+            display: none; /* 由 JS 控制顯示 */
+        }
+        .radar-dist {
+            font-size: 8px;
+            color: #00ffff;
+            font-weight: bold;
+            margin-top: -2px;
+            font-family: monospace;
+        }
+
+        .ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; }
+        .interactive { pointer-events: auto; }
+
+        /* 左上角：玩家狀態 */
+        .player-panel { position: absolute; top: 10px; left: 10px; display: flex; align-items: flex-start; }
+        .avatar-container { position: relative; width: 55px; height: 55px; cursor: pointer; }
+        .avatar { width: 100%; height: 100%; border-radius: 50%; border: 2px solid #5c4033; background: #2a1f1a; display: flex; align-items: center; justify-content: center; font-size: 32px; box-shadow: 0 2px 4px rgba(0,0,0,0.6); overflow: hidden; }
+        .avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .level-badge { position: absolute; top: -2px; right: -2px; width: 18px; height: 18px; background: #ffd700; border: 1px solid #7a5f35; border-radius: 50%; color: #000; font-size: 10px; font-weight: bold; display: flex; align-items: center; justify-content: center; z-index: 5; }
+        .status-block { margin-left: 6px; display: flex; flex-direction: column; }
+        .name-row { color: #fff; font-size: 12px; font-weight: bold; text-shadow: 1px 1px 2px #000; margin-bottom: 2px; background: rgba(0,0,0,0.4); padding: 1px 6px; border-radius: 3px; display: flex; gap: 8px; }
+        .vitals { background: rgba(40, 30, 25, 0.7); border: 1px solid #8b7355; padding: 2px 4px; border-radius: 4px; width: 130px; }
+        .bar-row { position: relative; width: 100%; height: 11px; background: #1a1512; border: 1px solid #4a3b32; margin-bottom: 2px; border-radius: 2px; overflow: hidden; }
+        .bar-row:last-child { margin-bottom: 0; }
+        .bar-fill { height: 100%; width: 100%; transition: width 0.2s ease; }
+        .hp-fill { background: linear-gradient(180deg, #ff4d4d, #b30000); }
+        .mp-fill { background: linear-gradient(180deg, #ffd700, #b38600); }
+        .fp-fill { background: linear-gradient(180deg, #5cd65c, #1f7a1f); }
+        .bar-text { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #fff; font-size: 8px; font-weight: bold; text-shadow: 1px 1px 1px #000; }
+
+        /* 右上角選單 */
+        .system-menu { position: absolute; top: 10px; right: 10px; background: rgba(20,15,10,0.85); border: 1px solid #8b7355; border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 4px; width: 190px; }
+        .sys-btn { background: #4a3525; border: 1px solid #ffd700; color: #fff; font-size: 11px; padding: 4px; border-radius: 3px; cursor: pointer; text-align: center; }
+        .sys-btn:hover { background: #634732; }
+
+        /* 正上方：關卡與目標 */
+        .top-center-zone { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; }
+        .stage-badge { background: linear-gradient(180deg, #8a1a1a, #4a0d0d); border: 2px solid #ffd700; color: #ffd700; font-weight: bold; font-size: 13px; padding: 3px 15px; border-radius: 4px; text-shadow: 1px 1px 2px #000; box-shadow: 0 2px 6px rgba(0,0,0,0.6); }
+        .target-panel { width: 180px; background: rgba(30, 20, 15, 0.85); border: 1px solid #ffd700; border-radius: 6px; padding: 5px; display: none; flex-direction: column; align-items: center; }
+        .target-name { color: #ff4d4d; font-size: 11px; font-weight: bold; margin-bottom: 3px; text-shadow: 1px 1px 1px #000; }
+        .target-hp-bar { width: 100%; height: 12px; background: #111; border: 1px solid #555; border-radius: 2px; overflow: hidden; }
+        .target-hp-fill { height: 100%; width: 100%; background: linear-gradient(180deg, #ff3333, #990000); }
+
+        /* 虛擬搖桿 */
+        .joystick-zone { position: absolute; bottom: 30px; left: 30px; width: 110px; height: 110px; background: rgba(255, 255, 255, 0.15); border: 2px dashed rgba(0, 255, 255, 0.4); border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 50; touch-action: none; }
+        .joystick-stick { width: 45px; height: 45px; background: radial-gradient(circle, #00ffff, #006666); border: 2px solid #fff; border-radius: 50%; box-shadow: 0 4px 10px rgba(0,0,0,0.8); touch-action: none; }
+
+        /* 右下角動作群 */
+        .action-cluster { position: absolute; bottom: 20px; right: 20px; width: 180px; height: 180px; z-index: 40; }
+        .main-chat-btn { position: absolute; bottom: 10px; right: 10px; width: 65px; height: 65px; background: radial-gradient(circle, #e6a15c, #8c531d); border: 3px solid #ffcc66; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; box-shadow: 0 4px 8px rgba(0,0,0,0.6); z-index: 5; }
+        .sub-slot { position: absolute; width: 36px; height: 36px; background: radial-gradient(circle, #5a4538, #2d2018); border: 2px solid #b5945b; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; z-index: 4; }
+        .slot-gift { right: 5px; top: 35px; }
+        .slot-wing { right: 55px; top: 35px; } 
+        .slot-cookie { right: 105px; bottom: 35px; } 
+        .slot-town-scroll { right: 105px; bottom: -10px; background: radial-gradient(circle, #4a1f4a, #200d20); border-color: #ff66ff; cursor: pointer; } 
+        .slot-count { position: absolute; bottom: -2px; right: 3px; color: #fff; font-size: 9px; }
+        
+        .bag-btn { position: absolute; right: 155px; bottom: 25px; font-size: 22px; cursor: pointer; background: rgba(0,0,0,0.4); border-radius: 50%; padding: 4px; border: 1px solid #8b7355; }
+        .chest-btn { position: absolute; right: 155px; bottom: -15px; font-size: 22px; }
+
+        /* 彈出視窗系列 */
+        .game-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 300px; background: rgba(25,18,12,0.96); border: 2px solid #ffd700; border-radius: 8px; padding: 12px; display: none; flex-direction: column; gap: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.8); color: #fff; z-index: 100; max-height: 80%; overflow-y: auto; }
+        .modal-header { font-weight: bold; color: #ffd700; text-align: center; border-bottom: 1px solid #5c4033; padding-bottom: 4px; font-size: 14px; }
+        .modal-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; background: rgba(0,0,0,0.3); padding: 5px 6px; border-radius: 4px; }
+
+        /* 背包內網格 */
+        .inventory-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 4px 0; }
+        .inventory-slot { width: 100%; aspect-ratio: 1; background: #15100c; border: 1px solid #5c4033; border-radius: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 20px; position: relative; cursor: pointer; }
+        .inventory-slot:hover { border-color: #ffd700; background: #261c15; }
+        .slot-sell-badge { position: absolute; bottom: 1px; right: 2px; font-size: 8px; color: #66ff66; font-weight: bold; }
+
+        .center-chat-panel { position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%); width: 280px; background: rgba(0, 0, 0, 0.8); border-radius: 6px; padding: 6px; color: #fff; font-size: 11px; text-align: center; border: 1px solid #8b7355; }
+        .damage-text { position: absolute; font-weight: 900; font-size: 26px; text-shadow: 2px 2px 0px #000; pointer-events: none; z-index: 100; animation: dmgFloat 0.5s ease-out forwards; }
+        .player-dmg { color: #ff3333; }
+        .mob-dmg { color: #ffcc00; }
+        @keyframes dmgFloat { 0% { transform: translate(-50%, -50%) scale(0.7); opacity: 1; } 50% { transform: translate(-50%, -50%) translateY(-20px) scale(1.3); } 100% { transform: translate(-50%, -50%) translateY(-40px) opacity: 0; } }
+
+        .system-footer { position: absolute; bottom: 2px; width: 100%; display: flex; justify-content: space-between; padding: 0 10px; color: #aaa; font-size: 10px; font-family: monospace; }
+        #avatarUploader { display: none; }
+        #localImportInput { display: none; }
+
+        /* 💾 存檔模組分區樣式 */
+        .io-section-title { color: #ffcc66; font-size: 10px; font-weight: bold; margin-top: 4px; border-top: 1px dashed #5c4033; padding-top: 5px; }
+        .io-btn-row { display: flex; gap: 5px; }
+        .io-btn-row .sys-btn { flex: 1; }
+        #driveStatusText { font-size: 9px; color: #66ccff; text-align: center; min-height: 12px; word-break: break-all; }
+        .toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 10px; background: rgba(0,0,0,0.3); padding: 4px 6px; border-radius: 4px; }
+        .toggle-row input { width: 14px; height: 14px; }
+
+        /* ✂️ 頭像去背預覽彈窗 */
+        .avatar-preview-box { display: flex; gap: 10px; justify-content: center; align-items: center; }
+        .avatar-preview-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+        .avatar-preview-tile span { font-size: 9px; color: #aaa; }
+        .avatar-preview-tile .preview-img-wrap { width: 70px; height: 70px; border: 1px solid #8b7355; border-radius: 6px; background-image: linear-gradient(45deg, #333 25%, transparent 25%), linear-gradient(-45deg, #333 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #333 75%), linear-gradient(-45deg, transparent 75%, #333 75%); background-size: 12px 12px; background-position: 0 0, 0 6px, 6px -6px, -6px 0px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .avatar-preview-tile img { width: 100%; height: 100%; object-fit: cover; }
+        .slider-row { display: flex; align-items: center; gap: 6px; font-size: 10px; }
+        .slider-row input[type="range"] { flex: 1; }
+
+        /* 🌐 多人連線：大廳、連線狀態、聊天室、交易視窗樣式 */
+        .mp-lobby-overlay { position: absolute; top:0; left:0; width:100%; height:100%; background: radial-gradient(circle at 50% 30%, #2a1f1a, #050403 75%); z-index: 500; display:flex; align-items:center; justify-content:center; }
+        .mp-lobby-box { width: 320px; max-width: 90vw; background: rgba(25,18,12,0.97); border: 2px solid #ffd700; border-radius: 10px; padding: 18px; color:#fff; box-shadow: 0 8px 30px rgba(0,0,0,0.8); }
+        .mp-lobby-title { text-align:center; font-size:20px; font-weight:bold; color:#ffd700; text-shadow: 1px 1px 2px #000; margin-bottom: 4px; letter-spacing: 1px; }
+        .mp-lobby-sub { text-align:center; font-size:10px; color:#aaa; margin-bottom: 14px; }
+        .mp-field-label { font-size: 11px; color:#ffcc66; margin-bottom: 4px; margin-top: 10px; }
+        .mp-input { width:100%; background:#15100c; border:1px solid #5c4033; color:#fff; padding:8px; border-radius:5px; font-size:13px; }
+        .mp-input:focus { outline:none; border-color:#ffd700; }
+        .mp-btn-row { display:flex; gap:8px; margin-top: 14px; }
+        .mp-btn { flex:1; background:#4a3525; border:1px solid #ffd700; color:#fff; padding:9px; border-radius:5px; font-size:13px; cursor:pointer; text-align:center; font-weight:bold; }
+        .mp-btn:hover { background:#634732; }
+        .mp-btn.solo { background:#2d2018; border-color:#8b7355; font-weight:normal; font-size:11px; }
+        .mp-status-line { text-align:center; font-size:10px; color:#66ccff; min-height:14px; margin-top:8px; word-break: break-all; }
+        .mp-divider { display:flex; align-items:center; gap:8px; margin: 12px 0 4px; color:#555; font-size:10px; }
+        .mp-divider::before, .mp-divider::after { content:''; flex:1; height:1px; background:#5c4033; }
+
+        .mp-conn-badge { position:absolute; top: 72px; left: 10px; background: rgba(20,15,10,0.85); border:1px solid #66ccff; border-radius: 5px; padding: 3px 8px; font-size:10px; color:#66ccff; z-index: 60; display:none; }
+        .mp-conn-badge.connected { border-color:#66ff66; color:#66ff66; }
+
+        .remote-name-tag { position:absolute; transform:translate(-50%,-100%); background:rgba(0,0,0,0.55); color:#fff; font-size:10px; padding:1px 6px; border-radius:3px; pointer-events:none; z-index:75; white-space:nowrap; border:1px solid #5c4033; }
+        .remote-trade-btn { display:inline-block; margin-left:4px; background:#3a2a4a; border:1px solid #ff66ff; color:#fff; font-size:9px; padding:0 4px; border-radius:3px; pointer-events:auto; cursor:pointer; }
+
+        /* 聊天 */
+        .chat-toggle-btn { position:absolute; bottom: 215px; right: 20px; width:44px; height:44px; background: radial-gradient(circle, #3a5a8c, #1d2d4a); border:2px solid #66ccff; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:20px; z-index:45; box-shadow:0 4px 8px rgba(0,0,0,0.6); }
+        .chat-unread-badge { position:absolute; top:-3px; right:-3px; background:#ff3333; color:#fff; font-size:9px; min-width:14px; height:14px; border-radius:7px; display:flex; align-items:center; justify-content:center; padding:0 3px; display:none; }
+        .chat-panel { position:absolute; bottom: 120px; right: 14px; width: 250px; height: 280px; background: rgba(10,8,6,0.92); border:1px solid #66ccff; border-radius:8px; display:none; flex-direction:column; z-index: 90; overflow:hidden; }
+        .chat-panel-header { background: rgba(40,55,80,0.8); color:#66ccff; font-size:11px; font-weight:bold; padding:6px 8px; display:flex; justify-content:space-between; align-items:center; }
+        .chat-panel-close { cursor:pointer; color:#aaa; font-size:14px; padding: 0 4px; }
+        .chat-messages { flex:1; overflow-y:auto; padding:6px 8px; font-size:11px; display:flex; flex-direction:column; gap:4px; }
+        .chat-msg { line-height:1.3; word-break: break-word; }
+        .chat-msg .who { font-weight:bold; }
+        .chat-msg.me .who { color:#66ff99; }
+        .chat-msg.them .who { color:#66ccff; }
+        .chat-msg.sys { color:#ffcc66; font-style:italic; font-size:10px; }
+        .chat-input-row { display:flex; border-top:1px solid #2a3a4a; }
+        .chat-input-row input { flex:1; background:#0c0a08; border:none; color:#fff; padding:7px 8px; font-size:11px; }
+        .chat-input-row input:focus { outline:none; }
+        .chat-input-row button { background:#3a5a8c; border:none; color:#fff; padding:0 12px; font-size:12px; cursor:pointer; }
+
+        /* 交易視窗 */
+        .trade-modal { width: 300px; }
+        .trade-columns { display:flex; gap:8px; }
+        .trade-col { flex:1; background:rgba(0,0,0,0.3); border:1px solid #5c4033; border-radius:5px; padding:6px; min-height:140px; display:flex; flex-direction:column; }
+        .trade-col-title { font-size:10px; color:#ffcc66; text-align:center; margin-bottom:4px; font-weight:bold; }
+        .trade-gold-row { display:flex; align-items:center; gap:4px; font-size:10px; margin-bottom:6px; }
+        .trade-gold-row input { width: 60px; background:#15100c; border:1px solid #5c4033; color:#fff; padding:2px 4px; border-radius:3px; font-size:10px; }
+        .trade-item-list { display:flex; flex-direction:column; gap:3px; flex:1; }
+        .trade-item-row { display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.04); border-radius:3px; padding:3px 5px; font-size:10px; cursor:pointer; }
+        .trade-item-row:hover { background:rgba(255,255,255,0.1); }
+        .trade-status-row { text-align:center; font-size:10px; color:#66ff99; min-height:14px; }
+        .trade-ready-row { display:flex; gap:6px; }
+        .trade-ready-row .sys-btn.ready-on { background:#1f7a1f; border-color:#66ff66; }
+        .mp-target-list { display:flex; flex-direction:column; gap:4px; max-height:120px; overflow-y:auto; margin: 6px 0; }
+        .mp-target-row { display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.05); padding:5px 7px; border-radius:4px; font-size:11px; }
+    </style>
+</head>
+<body>
+
+    <input type="file" id="avatarUploader" accept="image/*" onchange="handleAvatarUpload(event)">
+    <input type="file" id="localImportInput" accept="application/json,.json" onchange="handleLocalImportFile(event)">
+    <div id="gameCanvas"></div>
+
+    <!-- 🌐 多人連線大廳：輸入暱稱與房間名稱，建立或加入房間 -->
+    <div class="mp-lobby-overlay" id="mpLobbyOverlay">
+        <div class="mp-lobby-box">
+            <div class="mp-lobby-title">⚔️ 崔斯特冒險功 ⚔️</div>
+            <div class="mp-lobby-sub">Tristan's Adventure · 多人連線版</div>
+
+            <div class="mp-field-label">你的暱稱</div>
+            <input type="text" id="mpNickInput" class="mp-input" placeholder="輸入你的冒險者名稱" maxlength="12">
+
+            <div class="mp-field-label">房間名稱</div>
+            <input type="text" id="mpRoomInput" class="mp-input" placeholder="輸入想建立或加入的房間名稱" maxlength="24">
+
+            <div class="mp-btn-row">
+                <div class="mp-btn" onclick="hostRoom()">🏠 建立房間</div>
+                <div class="mp-btn" onclick="joinRoom()">🚪 加入房間</div>
+            </div>
+            <div class="mp-status-line" id="mpLobbyStatus"></div>
+
+            <div class="mp-divider">或</div>
+            <div class="mp-btn solo" onclick="startSoloMode()">🧍 不連線，單人遊玩</div>
+        </div>
+    </div>
+
+    <!-- 連線狀態徽章 -->
+    <div class="mp-conn-badge interactive" id="mpConnBadge" onclick="toggleMpInfoModal()">🌐 房間：--</div>
+
+    <div class="radar-indicator" id="radar-merchant">🧙<div class="radar-dist" id="rd-merchant">0m</div></div>
+    <div class="radar-indicator" id="radar-smith">🥷<div class="radar-dist" id="rd-smith">0m</div></div>
+    <div class="radar-indicator" id="radar-portal" style="border-color:#ff66ff;">🌀<div class="radar-dist" id="rd-portal">0m</div></div>
+
+    <div class="ui-layer">
+        <div class="player-panel interactive">
+            <div class="avatar-container" onclick="triggerAvatarClick()">
+                <div class="avatar" id="uiAvatar">🧑‍🎤</div>
+                <div class="level-badge" id="playerLv">1</div>
+            </div>
+            <div class="status-block">
+                <div class="name-row">
+                    <span id="uiPlayerName">飛飛勇者</span>
+                    <span style="color:#ffd700;" id="goldText">💰 120</span>
+                </div>
+                <div class="vitals">
+                    <div class="bar-row"><div class="bar-fill hp-fill" id="pHpBar"></div><div class="bar-text" id="pHpText">170/170</div></div>
+                    <div class="bar-row"><div class="bar-fill mp-fill" id="pAtkBar" style="width:100%"></div><div class="bar-text" id="pAtkText">Atk: 20-40</div></div>
+                    <div class="bar-row"><div class="bar-fill fp-fill" style="width:100%"></div><div class="bar-text">Def: <span id="defText">0</span></div></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="top-center-zone">
+            <div class="stage-badge" id="stageLayerText">安全營地 (Town)</div>
+            <div class="target-panel" id="targetPanel">
+                <div class="target-name" id="targetName">怪物</div>
+                <div class="target-hp-bar"><div class="target-hp-fill" id="targetHpFill"></div></div>
+            </div>
+        </div>
+
+        <div class="system-menu interactive">
+            <div class="sys-btn" onclick="triggerAvatarClick()">🖼️ 更換外觀 (PNG/JPG)</div>
+            <div class="sys-btn" onclick="toggleDataModal()">💾 存檔資料導出</div>
+            <div class="sys-btn" onclick="toggleMpInfoModal()">🌐 連線房間資訊</div>
+            <div class="sys-btn" id="musicToggleBtn" onclick="toggleBgmMute()">🎵 背景音樂：開啟</div>
+        </div>
+
+        <div class="joystick-zone interactive" id="joyZone"><div class="joystick-stick" id="joyStick"></div></div>
+
+        <div class="center-chat-panel" id="mainNotice">
+            <div style="color: #ffcc00; font-weight: bold; margin-bottom: 2px;">📡 螢幕邊緣 HUD 指引雷達已上線 📡</div>
+            <div>若沒看到 NPC 或傳送門，<b>看螢幕邊緣閃爍的圖示箭頭</b>，順著走過去即可！</div>
+            <div>商鋪與傳送點均已優化向地圖中央收攏，更易尋找。右下角 💬 可開啟房間聊天室。</div>
+        </div>
+
+        <div class="action-cluster interactive">
+            <div class="bag-btn" onclick="toggleInventoryModal()">🎒</div>
+            <div class="chest-btn">💎</div>
+            <button class="main-chat-btn" onclick="triggerAttack()">⚔️</button>
+            <div class="sub-slot slot-gift">🎁</div>
+            <div class="sub-slot slot-wing">🦋<span class="slot-count">5</span></div>
+            <div class="sub-slot slot-cookie" onclick="useCookie()">🍪<span class="slot-count" id="cookieCount">3</span></div>
+            <div class="sub-slot slot-town-scroll" onclick="useTownScroll()">📜<span class="slot-count" id="scrollCount">1</span></div>
+        </div>
+
+        <div class="game-modal interactive" id="shopModal">
+            <div class="modal-header">🧙 崔斯特瑞姆頂級武器物資商鋪</div>
+            <div class="modal-row"><span>健康美味餅乾 🍪</span><button class="sys-btn" onclick="buyItem('cookie', 15)">💰 15 G</button></div>
+            <div class="modal-row"><span>回城傳送捲軸 📜</span><button class="sys-btn" onclick="buyItem('scroll', 30)">💰 30 G</button></div>
+            <div class="modal-row"><span>經驗加倍精華藥水 🧪</span><button class="sys-btn" onclick="buyItem('expPotion', 45)">💰 45 G</button></div>
+            <div style="border-top: 1px dashed #555; margin: 2px 0;"></div>
+            <div class="modal-row"><span>[T1武器] 崔斯特瑞姆木劍 🪓 (+10攻)</span><button class="sys-btn" id="wep1Btn" onclick="buyWeapon(1, 80)">💰 80 G</button></div>
+            <div class="modal-row"><span>[T2武器] 鋼鐵斬魔大刃 ⚔️ (+30攻)</span><button class="sys-btn" id="wep2Btn" onclick="buyWeapon(2, 240)">💰 240 G</button></div>
+            <div class="modal-row"><span>[T3武器] 璀璨光之聖劍 🗡️ (+75攻)</span><button class="sys-btn" id="wep3Btn" onclick="buyWeapon(3, 550)">💰 550 G</button></div>
+            <div class="modal-row"><span>[T4神兵] 不朽之王碎骨錘 🔨 (+160攻)</span><button class="sys-btn" id="wep4Btn" onclick="buyWeapon(4, 1200)">💰 1.2K G</button></div>
+            <div style="border-top: 1px dashed #555; margin: 2px 0;"></div>
+            <div class="modal-row"><span>[T1防具] 暗黑古銅重鎧 🛡️ (+5防)</span><button class="sys-btn" id="arm1Btn" onclick="buyItem('armor1', 120)">💰 120 G</button></div>
+            <div class="modal-row"><span>[T2防具] 泰瑞爾神聖戰甲 👑 (+25防)</span><button class="sys-btn" id="arm2Btn" onclick="buyItem('armor2', 800)">💰 800 G</button></div>
+            <div class="sys-btn" style="background:#5c1d1d; margin-top:3px;" onclick="closeShopModal()">離開商鋪</div>
+        </div>
+
+        <div class="game-modal interactive" id="inventoryModal">
+            <div class="modal-header">🎒 我的角色戰利品背包</div>
+            <div style="color: #aaa; font-size: 9px; text-align: center; margin-bottom: 4px;">（身處安全營地靠近商人時，點擊格內道具即可回收賣出）</div>
+            <div class="inventory-grid" id="invGrid">
+                </div>
+            <div class="sys-btn" style="background:#4a3525;" onclick="toggleInventoryModal()">關閉背包</div>
+        </div>
+
+        <div class="game-modal interactive" id="dataModal">
+            <div class="modal-header">💾 存檔 / 讀檔 管理中心</div>
+            <textarea id="ioTextArea" style="width:100%; height:70px; background:#000; color:#66ff66; font-size:10px; border:1px solid #8b7355; font-family:monospace;"></textarea>
+
+            <div class="io-section-title">📁 本地端檔案</div>
+            <div class="io-btn-row">
+                <div class="sys-btn" onclick="downloadGameDataFile()">⬇️ 匯出存檔(.json)</div>
+                <div class="sys-btn" onclick="triggerLocalImport()">⬆️ 匯入存檔檔案</div>
+            </div>
+
+            <div class="io-section-title">☁️ Google Drive 雲端備存</div>
+            <div class="io-btn-row">
+                <div class="sys-btn" onclick="driveSaveGame()">☁️⬆️ 上傳備存</div>
+                <div class="sys-btn" onclick="driveLoadGame()">☁️⬇️ 雲端讀取</div>
+            </div>
+            <div id="driveStatusText">尚未連接 Google 帳號</div>
+
+            <div class="sys-btn" style="background:#5c1d1d;" onclick="toggleDataModal()">關閉</div>
+        </div>
+
+        <div class="game-modal interactive" id="avatarPreviewModal" style="width:280px;">
+            <div class="modal-header">✂️ 選色去背預覽</div>
+            <div style="font-size:9px; color:#aaa; text-align:center; line-height:1.4;">點擊左側「原圖」上想去除的顏色區塊（如背景底色），即可去除該顏色</div>
+            <div class="avatar-preview-box">
+                <div class="avatar-preview-tile">
+                    <span>原圖（點擊選色）</span>
+                    <div class="preview-img-wrap"><canvas id="avatarPreviewOrigCanvas" style="width:100%;height:100%;cursor:crosshair;" onclick="pickAvatarColor(event)"></canvas></div>
+                </div>
+                <div class="avatar-preview-tile"><span>去背結果</span><div class="preview-img-wrap"><img id="avatarPreviewResult"></div></div>
+            </div>
+            <div class="toggle-row">
+                <span>已選取顏色</span>
+                <div style="display:flex; align-items:center; gap:5px;">
+                    <div id="avatarColorSwatch" style="width:16px;height:16px;border:1px solid #fff;border-radius:3px;background:#ffffff;"></div>
+                    <span id="avatarColorHex" style="font-family:monospace; font-size:10px;">#FFFFFF</span>
+                </div>
+            </div>
+            <div class="toggle-row">
+                <span>啟用去背</span>
+                <input type="checkbox" id="avatarRemoveBgToggle" checked onchange="reprocessAvatarPreview()">
+            </div>
+            <div class="slider-row">
+                <span>容許度</span>
+                <input type="range" id="avatarBgTolerance" min="5" max="100" value="35" onchange="reprocessAvatarPreview()" oninput="reprocessAvatarPreview()">
+            </div>
+            <div class="io-btn-row">
+                <div class="sys-btn" onclick="confirmAvatarPreview()">✅ 套用</div>
+                <div class="sys-btn" style="background:#5c1d1d;" onclick="cancelAvatarPreview()">取消</div>
+            </div>
+        </div>
+
+        <!-- 🌐 多人連線資訊視窗：在線玩家清單、發起交易 -->
+        <div class="game-modal interactive" id="mpInfoModal">
+            <div class="modal-header">🌐 房間連線資訊</div>
+            <div class="modal-row"><span>房間名稱</span><span id="mpInfoRoomName">--</span></div>
+            <div class="modal-row"><span>我的身分</span><span id="mpInfoMyRole">--</span></div>
+            <div class="modal-row"><span>連線狀態</span><span id="mpInfoStatus">--</span></div>
+            <div class="io-section-title">👥 房間內的冒險者</div>
+            <div class="mp-target-list" id="mpPlayerList"><div style="font-size:10px;color:#888;text-align:center;">尚無其他玩家</div></div>
+            <div class="sys-btn" style="background:#5c1d1d;" onclick="toggleMpInfoModal()">關閉</div>
+        </div>
+
+        <!-- 🤝 交易視窗 -->
+        <div class="game-modal interactive trade-modal" id="tradeModal">
+            <div class="modal-header">🤝 與 <span id="tradePartnerName">玩家</span> 交易中</div>
+            <div class="trade-columns">
+                <div class="trade-col">
+                    <div class="trade-col-title">我的提案</div>
+                    <div class="trade-gold-row">💰<input type="number" id="tradeMyGoldInput" min="0" value="0" oninput="onTradeMyGoldChange()">G</div>
+                    <div class="trade-item-list" id="tradeMyItemList"></div>
+                </div>
+                <div class="trade-col">
+                    <div class="trade-col-title">對方提案</div>
+                    <div class="trade-gold-row">💰 <span id="tradeTheirGoldText">0</span> G</div>
+                    <div class="trade-item-list" id="tradeTheirItemList"></div>
+                </div>
+            </div>
+            <div class="trade-status-row" id="tradeStatusRow">選擇要交易的物品與金幣，雙方都按下「準備好」即可成交</div>
+            <div class="trade-ready-row">
+                <div class="sys-btn" id="tradeReadyBtn" onclick="toggleTradeReady()">✅ 準備好</div>
+                <div class="sys-btn" style="background:#5c1d1d;" onclick="cancelTrade(true)">❌ 取消交易</div>
+            </div>
+        </div>
+
+        <!-- 💬 多人聊天 -->
+        <div class="chat-toggle-btn interactive" id="chatToggleBtn" onclick="toggleChatPanel()">💬<div class="chat-unread-badge" id="chatUnreadBadge">0</div></div>
+        <div class="chat-panel interactive" id="chatPanel">
+            <div class="chat-panel-header"><span>💬 房間聊天室</span><span class="chat-panel-close" onclick="toggleChatPanel()">✕</span></div>
+            <div class="chat-messages" id="chatMessages"></div>
+            <div class="chat-input-row">
+                <input type="text" id="chatInputBox" placeholder="輸入訊息按 Enter 傳送..." maxlength="200" onkeydown="if(event.key==='Enter')sendChatMessage()">
+                <button onclick="sendChatMessage()">傳送</button>
+            </div>
+        </div>
+
+        <div class="system-footer">
+            <div>24ms 60 FPS 06/20/2026 13:57:06</div>
+            <div id="expPercent">0.00%</div>
+        </div>
+    </div>
+
+    <script>
+        // ======================= Google API 設定 =======================
+        const CLIENT_ID = '375971288943-097rhbub5h2d06f1g5lqs60in6pofj22.apps.googleusercontent.com';
+        const SCOPES = 'https://www.googleapis.com/auth/drive.file';
+        const DRIVE_SAVE_FILENAME = 'flyff_edge_radar_save.json';
+
+        let gisTokenClient = null;
+        let driveAccessToken = null;
+        let driveTokenExpiry = 0;
+        let cachedDriveFileId = localStorage.getItem('flyff_drive_file_id') || null;
+
+        function setDriveStatus(msg) { const el = document.getElementById('driveStatusText'); if (el) el.innerText = msg; }
+
+        function getGisTokenClient() {
+            if (gisTokenClient) return gisTokenClient;
+            if (!window.google || !google.accounts || !google.accounts.oauth2) return null;
+            gisTokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: CLIENT_ID,
+                scope: SCOPES,
+                callback: () => {} // 由各呼叫方在 requestAccessToken 時覆寫 callback
+            });
+            return gisTokenClient;
+        }
+
+        // 取得有效的 access token（若快取仍有效則直接回傳，否則彈出 Google 授權視窗）
+        function ensureDriveToken() {
+            return new Promise((resolve, reject) => {
+                if (driveAccessToken && Date.now() < driveTokenExpiry) { resolve(driveAccessToken); return; }
+                const client = getGisTokenClient();
+                if (!client) { reject(new Error('Google 登入元件尚未載入完成，請稍後再試一次')); return; }
+                client.callback = (resp) => {
+                    if (resp && resp.access_token) {
+                        driveAccessToken = resp.access_token;
+                        driveTokenExpiry = Date.now() + ((resp.expires_in || 3500) * 1000);
+                        setDriveStatus('✅ 已連接 Google 帳號');
+                        resolve(driveAccessToken);
+                    } else { reject(new Error('Google 授權失敗或被取消')); }
+                };
+                client.error_callback = (err) => { reject(new Error('Google 授權發生錯誤：' + (err && err.type ? err.type : '未知'))); };
+                client.requestAccessToken({ prompt: driveAccessToken ? '' : 'consent' });
+            });
+        }
+
+        // 在使用者已建立過的 Drive 檔案中尋找存檔（drive.file 範圍只能看到本App建立過的檔案）
+        async function findDriveSaveFileId(token) {
+            if (cachedDriveFileId) return cachedDriveFileId;
+            const q = encodeURIComponent(`name='${DRIVE_SAVE_FILENAME}' and trashed=false`);
+            const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&spaces=drive`, {
+                headers: { 'Authorization': 'Bearer ' + token }
+            });
+            if (!res.ok) throw new Error('查詢 Google Drive 檔案列表失敗 (HTTP ' + res.status + ')');
+            const data = await res.json();
+            if (data.files && data.files.length > 0) {
+                cachedDriveFileId = data.files[0].id;
+                localStorage.setItem('flyff_drive_file_id', cachedDriveFileId);
+                return cachedDriveFileId;
+            }
+            return null;
+        }
+
+        // 將存檔 JSON 上傳到 Google Drive（若已有檔案則更新，否則新建）
+        async function driveSaveGame() {
+            try {
+                setDriveStatus('🔄 連接 Google 帳號中...');
+                const token = await ensureDriveToken();
+                setDriveStatus('🔄 正在上傳備存到 Google Drive...');
+                const saveObj = buildSaveData();
+                const jsonStr = JSON.stringify(saveObj);
+                const existingId = await findDriveSaveFileId(token);
+
+                const metadata = { name: DRIVE_SAVE_FILENAME, mimeType: 'application/json' };
+                const boundary = '-------flyffSaveBoundary';
+                const body =
+                    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+                    `--${boundary}\r\nContent-Type: application/json\r\n\r\n${jsonStr}\r\n` +
+                    `--${boundary}--`;
+
+                const url = existingId
+                    ? `https://www.googleapis.com/upload/drive/v3/files/${existingId}?uploadType=multipart`
+                    : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`;
+                const method = existingId ? 'PATCH' : 'POST';
+
+                const res = await fetch(url, {
+                    method,
+                    headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': `multipart/related; boundary=${boundary}` },
+                    body
+                });
+                if (!res.ok) throw new Error('上傳失敗 (HTTP ' + res.status + ')');
+                const result = await res.json();
+                if (result.id) { cachedDriveFileId = result.id; localStorage.setItem('flyff_drive_file_id', result.id); }
+                setDriveStatus('✅ 已成功備存到 Google Drive！');
+                printLog('☁️ 存檔已成功上傳到 Google Drive！');
+            } catch (err) {
+                console.error(err);
+                setDriveStatus('❌ ' + err.message);
+                printLog('❌ Google Drive 上傳失敗：' + err.message);
+            }
+        }
+
+        // 從 Google Drive 讀取存檔並套用
+        async function driveLoadGame() {
+            try {
+                setDriveStatus('🔄 連接 Google 帳號中...');
+                const token = await ensureDriveToken();
+                setDriveStatus('🔄 正在從 Google Drive 讀取備存...');
+                const fileId = await findDriveSaveFileId(token);
+                if (!fileId) { setDriveStatus('⚠️ 雲端尚無備存檔案，請先「上傳備存」'); return; }
+
+                const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
+                    headers: { 'Authorization': 'Bearer ' + token }
+                });
+                if (!res.ok) throw new Error('下載失敗 (HTTP ' + res.status + ')');
+                const saveObj = await res.json();
+                applySaveData(saveObj);
+                setDriveStatus('✅ 已成功從 Google Drive 讀取進度！');
+                printLog('☁️ 已從 Google Drive 載入存檔進度！');
+            } catch (err) {
+                console.error(err);
+                setDriveStatus('❌ ' + err.message);
+                printLog('❌ Google Drive 讀取失敗：' + err.message);
+            }
+        }
+
+        // --- 1. 3D 場景渲染架設 ---
+        const container = document.getElementById('gameCanvas');
+        const SKY_COLOR_TOWN = 0x6ec6ff;    // 🔵 營地天空：藍天
+        const SKY_COLOR_DUNGEON = 0x0a0705; // ⚫ 地下城天空：原本的昏暗色
+        const scene = new THREE.Scene(); scene.background = new THREE.Color(SKY_COLOR_TOWN);
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight); container.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 1.0); scene.add(ambientLight);
+        const FLOOR_COLOR_TOWN = 0x2d5a2d;    // 🟢 營地地板：綠色（草地感）
+        const FLOOR_COLOR_DUNGEON = 0x5a5a5a; // ⬜ 地下城地板：灰色（石地感）
+        const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: FLOOR_COLOR_TOWN }));
+        floorMesh.rotation.x = -Math.PI / 2; scene.add(floorMesh);
+        const grid = new THREE.GridHelper(400, 80, 0x3a2e28, 0x181210); grid.position.y = 0.01; scene.add(grid);
+
+        // 高空頂級戰術上帝視角參數
+        let camRadius = 18;             
+        let camTheta = Math.PI / 2;    
+        let camPhi = 0.12;             
+        
+        let isOrbiting = false, lastX = 0, lastY = 0;
+        const raycaster = new THREE.Raycaster(); const mouse = new THREE.Vector2();
+
+        // --- 2. 玩家與背包資料結構 ---
+        let player = {
+            hp: 170, maxHp: 170, lv: 1, exp: 0.00, gold: 120, cookies: 3, scrolls: 1, defense: 0,
+            weaponAtk: 0, weaponTier: 0, armorTier: 0, avatarDataUrl: null,
+            target: null, targetPos: null, isMovingToPos: false, currentLayer: 0
+        };
+        let myNickname = '飛飛勇者'; // 🌐 多人連線：自己的暱稱（大廳輸入後覆寫）
+
+        let inventory = [
+            { type: 'item', id: 'cookie', name: '健康餅乾', emoji: '🍪', sellPrice: 7 },
+            { type: 'item', id: 'scroll', name: '回城捲軸', emoji: '📜', sellPrice: 15 },
+            { type: 'loot', id: 'rusted_sword', name: '鏽蝕鐵劍', emoji: '🗡️', sellPrice: 25 },
+            { type: 'loot', id: 'demon_horn', name: '惡魔之角', emoji: '😈', sellPrice: 40 }
+        ];
+
+        let globalTime = 0;
+
+        function createEmojiSprite(emoji, scaleSize = 1.5) {
+            const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 128;
+            const ctx = canvas.getContext('2d'); ctx.font = '90px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(emoji, 64, 64);
+            const texture = new THREE.CanvasTexture(canvas);
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true }));
+            sprite.scale.set(scaleSize, scaleSize, 1);
+            return sprite;
+        }
+
+        function createSelectionRing(color = 0xffd700, size = 0.65) {
+            const ring = new THREE.Mesh(new THREE.RingGeometry(size - 0.05, size, 32), new THREE.MeshBasicMaterial({ color: color, side: THREE.DoubleSide }));
+            ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; ring.visible = false;
+            return ring;
+        }
+
+        // 玩家本體
+        let playerSprite = createEmojiSprite('🧑‍🎤', 1.6); playerSprite.position.set(0, 0.8, 2); scene.add(playerSprite);
+
+        // 傳送點（優化初始位置至玩家前方 -4 的地方，更容易目視）
+        const portalSprite = createEmojiSprite('🌀', 2.0); portalSprite.position.set(0, 0.9, -4); scene.add(portalSprite);
+        const portalRing = createSelectionRing(0xff00ff, 0.9); portalRing.position.set(0, 0.02, -4); portalRing.visible = true; scene.add(portalRing);
+
+        // --- 3. 營地 NPC 動態定義（靠攏到中心區） ---
+        const npcGroup = new THREE.Group(); scene.add(npcGroup);
+        let npcs = [
+            { id: 'merchant', emoji: '🧙', startX: -2, startZ: -1, sprite: createEmojiSprite('🧙', 1.5), ring: createSelectionRing(0xffaa00, 0.6), patrolTarget: null, waitTimer: Math.random()*20 },
+            { id: 'smith', emoji: '🥷', startX: 2, startZ: 0, sprite: createEmojiSprite('🥷', 1.5), ring: createSelectionRing(0xffaa00, 0.6), patrolTarget: null, waitTimer: Math.random()*20 }
+        ];
+        npcs.forEach(n => {
+            n.sprite.position.set(n.startX, 0.8, n.startZ);
+            n.ring.position.set(n.startX, 0.02, n.startZ); n.ring.visible = true;
+            npcGroup.add(n.sprite); npcGroup.add(n.ring);
+        });
+
+        // --- 3b. 場景裝飾：營地樹木 🌳 與地下城殘壁 🧱（同時建立碰撞用障礙物資料）---
+        const townObstacles = [];    // 每個元素 {x, z, r}：營地的樹與牆
+        const dungeonObstacles = []; // 每個元素 {x, z, r}：地下城的牆與樹
+
+        const townDecorGroup = new THREE.Group(); scene.add(townDecorGroup);
+        const townTreeSpots = [
+            { x: -7, z: 3 }, { x: -8, z: -3 }, { x: -6, z: -8 }, { x: 6, z: 4 }, { x: 8, z: -2 },
+            { x: 7, z: -8 }, { x: -4, z: 8 }, { x: 4, z: 8 }, { x: -9, z: 1 }, { x: 9, z: 2 }, { x: -2, z: 10 }, { x: 2, z: 10 }
+        ];
+        townTreeSpots.forEach(p => {
+            const tree = createEmojiSprite(Math.random() < 0.5 ? '🌲' : '🌳', 1.7 + Math.random() * 0.5);
+            tree.position.set(p.x, 0.9, p.z);
+            townDecorGroup.add(tree);
+            townObstacles.push({ x: p.x, z: p.z, r: 0.55 });
+        });
+        const townWallSpots = [ { x: -10, z: -7 }, { x: 10, z: -7 }, { x: -11, z: 4 }, { x: 11, z: 4 } ];
+        townWallSpots.forEach(p => {
+            const wall = createEmojiSprite('🧱', 1.7);
+            wall.position.set(p.x, 0.85, p.z);
+            townDecorGroup.add(wall);
+            townObstacles.push({ x: p.x, z: p.z, r: 0.6 });
+        });
+
+        const dungeonDecorGroup = new THREE.Group(); dungeonDecorGroup.visible = false; scene.add(dungeonDecorGroup);
+        for (let i = 0; i < 14; i++) {
+            const angle = (i / 14) * Math.PI * 2;
+            const radius = 17 + Math.random() * 3;
+            const wx = Math.cos(angle) * radius; const wz = Math.sin(angle) * radius - 11;
+            const wall = createEmojiSprite('🧱', 1.9 + Math.random() * 0.3);
+            wall.position.set(wx, 0.9, wz);
+            dungeonDecorGroup.add(wall);
+            dungeonObstacles.push({ x: wx, z: wz, r: 0.65 });
+        }
+        for (let i = 0; i < 6; i++) {
+            const angle = Math.random() * Math.PI * 2; const radius = 5 + Math.random() * 4;
+            const tx = Math.cos(angle) * radius; const tz = Math.sin(angle) * radius - 11;
+            const tree = createEmojiSprite('🌲', 1.5 + Math.random() * 0.4);
+            tree.position.set(tx, 0.9, tz);
+            dungeonDecorGroup.add(tree);
+            dungeonObstacles.push({ x: tx, z: tz, r: 0.55 });
+        }
+
+        // 目前場景生效中的障礙物清單（隨營地/地下城切換）
+        let activeObstacles = townObstacles;
+
+        // 檢查某個座標點是否會撞到障礙物（樹／牆）
+        function isBlockedByObstacle(x, z, entityRadius) {
+            for (let i = 0; i < activeObstacles.length; i++) {
+                const ob = activeObstacles[i];
+                const dx = x - ob.x, dz = z - ob.z;
+                const minDist = ob.r + entityRadius;
+                if (dx * dx + dz * dz < minDist * minDist) return true;
+            }
+            return false;
+        }
+
+        // 通用「防穿牆／穿樹」移動函式：X、Z 分軸檢查，撞到的那一軸直接不動（沿牆滑動的效果）
+        function moveSpriteWithCollision(sprite, dx, dz, entityRadius) {
+            const curX = sprite.position.x, curZ = sprite.position.z;
+            const nx = curX + dx;
+            if (!isBlockedByObstacle(nx, curZ, entityRadius)) sprite.position.x = nx;
+            const nz = curZ + dz;
+            if (!isBlockedByObstacle(sprite.position.x, nz, entityRadius)) sprite.position.z = nz;
+        }
+
+        // 怪物列表
+        let mobs = [];
+        const lootPool = [
+            { id: 'demon_horn', name: '惡魔之角', emoji: '😈', sellPrice: 40 },
+            { id: 'rusted_sword', name: '鏽蝕鐵劍', emoji: '🗡️', sellPrice: 25 },
+            { id: 'wolf_pelt', name: '冰狼毛皮', emoji: '🐺', sellPrice: 35 },
+            { id: 'ruby_essence', name: '紅寶精粹', emoji: '💎', sellPrice: 90 }
+        ];
+
+        // 地下城怪物種類表（emoji、名稱、基礎HP、基礎攻擊傷害倍率、侵略距離、移動速度）
+        const MOB_TYPES = [
+            { emoji:'👺', name:'哥布林',      baseHp: 60,  atkMult:0.7,  aggroDist:5.5, speed:0.06  },
+            { emoji:'💀', name:'骷髏戰士',    baseHp: 80,  atkMult:0.9,  aggroDist:5.0, speed:0.055 },
+            { emoji:'🧟', name:'殭屍',        baseHp:120,  atkMult:1.0,  aggroDist:4.5, speed:0.04  },
+            { emoji:'🐺', name:'惡狼',        baseHp: 70,  atkMult:1.1,  aggroDist:7.0, speed:0.09  },
+            { emoji:'🦇', name:'吸血蝠',      baseHp: 50,  atkMult:0.8,  aggroDist:6.5, speed:0.10  },
+            { emoji:'🕷️', name:'毒蜘蛛',      baseHp: 65,  atkMult:1.0,  aggroDist:5.0, speed:0.07  },
+            { emoji:'👹', name:'魔域爪牙',    baseHp: 90,  atkMult:1.2,  aggroDist:5.5, speed:0.065 },
+            { emoji:'🐉', name:'幼龍',        baseHp:180,  atkMult:1.8,  aggroDist:6.0, speed:0.05  },
+            { emoji:'🧙', name:'黑魔法師',    baseHp: 85,  atkMult:1.5,  aggroDist:7.5, speed:0.045 },
+            { emoji:'🗿', name:'石像鬼',      baseHp:200,  atkMult:1.3,  aggroDist:4.0, speed:0.035 },
+            { emoji:'👁️', name:'惡眼',        baseHp: 75,  atkMult:1.4,  aggroDist:8.0, speed:0.05  },
+            { emoji:'🐍', name:'巨蟒',        baseHp:110,  atkMult:1.1,  aggroDist:5.5, speed:0.06  },
+        ];
+
+        function generateStageMobs(layer) {
+            mobs.forEach(m => { scene.remove(m.sprite); scene.remove(m.ring); }); mobs = [];
+            if (layer === 0) {
+                npcGroup.visible = true; portalSprite.position.set(0, 0.9, -4); portalRing.position.set(0, 0.02, -4);
+                townDecorGroup.visible = true; dungeonDecorGroup.visible = false;
+                activeObstacles = townObstacles;
+                floorMesh.material.color.setHex(FLOOR_COLOR_TOWN);
+                scene.background.setHex(SKY_COLOR_TOWN);
+                return;
+            }
+
+            npcGroup.visible = false; closeShopModal();
+            townDecorGroup.visible = false; dungeonDecorGroup.visible = true;
+            activeObstacles = dungeonObstacles;
+            floorMesh.material.color.setHex(FLOOR_COLOR_DUNGEON);
+            scene.background.setHex(SKY_COLOR_DUNGEON);
+            portalSprite.position.set(0, 0.9, -22); portalRing.position.set(0, 0.02, -22);
+
+            const scaleFactor = Math.pow(1.25, layer - 1);
+            // 高層才會出現的精英/稀有怪（索引 7~11：幼龍、黑魔法師、石像鬼、惡眼、巨蟒）
+            const ELITE_FROM_LAYER = 3;
+            const mobCount = Math.min(6 + layer, 14); // 越深層怪物越多，上限 14 隻
+            for (let i = 0; i < mobCount; i++) {
+                const angle = (i / mobCount) * Math.PI * 2 + Math.random()*0.5;
+                const radius = 8 + Math.random()*7;
+                const sx = Math.cos(angle)*radius; const sz = Math.sin(angle)*radius - 11;
+
+                // 依層數從怪物池中選型：低層以普通怪為主，高層開放精英怪出現
+                const poolEnd = layer >= ELITE_FROM_LAYER ? MOB_TYPES.length : 7;
+                const typeIdx = Math.floor(Math.random() * poolEnd);
+                const t = MOB_TYPES[typeIdx];
+
+                const mObj = {
+                    id: i+1,
+                    name: `${t.name} (L.${layer})`,
+                    hp: Math.floor(t.baseHp * scaleFactor),
+                    maxHp: Math.floor(t.baseHp * scaleFactor),
+                    atkMult: t.atkMult,
+                    aggroDist: t.aggroDist,
+                    speed: t.speed,
+                    startX: sx, startZ: sz,
+                    sprite: createEmojiSprite(t.emoji, 1.4),
+                    ring: createSelectionRing(0xff3333, 0.65),
+                    aggro: false, patrolTarget: null,
+                    patrolWaitTimer: Math.random()*30, bobOffset: Math.random()*5, atkTimer: 0
+                };
+                mObj.sprite.position.set(sx, 0.8, sz); mObj.ring.position.set(sx, 0, sz);
+                scene.add(mObj.sprite); scene.add(mObj.ring); mobs.push(mObj);
+            }
+        }
+
+        // --- 4. 點擊地面射線處理 ---
+        function handleStageClick(clientX, clientY) {
+            mouse.x = (clientX / window.innerWidth) * 2 - 1; mouse.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            const intersectsMob = raycaster.intersectObjects(mobs.map(m => m.sprite));
+            if (intersectsMob.length > 0) { selectMob(mobs.find(m => m.sprite === intersectsMob[0].object)); return; }
+            
+            const intersectsFloor = raycaster.intersectObject(floorMesh);
+            if (intersectsFloor.length > 0) {
+                const p = intersectsFloor[0].point; player.targetPos = new THREE.Vector3(p.x, 0.8, p.z); player.isMovingToPos = true;
+            }
+        }
+        function selectMob(mob) { mobs.forEach(m => m.ring.visible = false); player.target = mob; mob.ring.visible = true; document.getElementById('targetPanel').style.display = 'flex'; document.getElementById('targetName').innerText = mob.name; updateTargetUI(); }
+        function updateTargetUI() { if (player.target) document.getElementById('targetHpFill').style.width = `${(player.target.hp / player.target.maxHp)*100}%`; }
+
+        window.addEventListener('mousedown', (e) => { if (e.target.closest('.interactive')) return; isOrbiting = true; lastX = e.clientX; lastY = e.clientY; });
+        window.addEventListener('mouseup', (e) => { if(!isOrbiting)return; isOrbiting=false; if(Math.abs(e.clientX-lastX)<4) handleStageClick(e.clientX, e.clientY); });
+
+        // --- 5. 虛擬搖桿操控 (二維絕對平移演算法，完美修正俯視卡死) ---
+        const joyZone = document.getElementById('joyZone'); const joyStick = document.getElementById('joyStick');
+        let isJoyDragging = false, joyMove = { x: 0, y: 0 };
+
+        let joyTouchId = null; // 記錄搖桿專屬的觸控點 ID，避免多指觸控互相干擾
+        function onJoyStart(e) {
+            isJoyDragging = true; player.isMovingToPos = false; e.stopPropagation();
+            if (e.cancelable) e.preventDefault();
+            if (e.touches && e.touches.length) joyTouchId = e.touches[0].identifier;
+        }
+        function getJoyPoint(e) {
+            if (e.touches) {
+                for (let i = 0; i < e.touches.length; i++) {
+                    if (e.touches[i].identifier === joyTouchId) return e.touches[i];
+                }
+                return e.touches[0];
+            }
+            return e;
+        }
+        function onJoyMove(e) {
+            if (!isJoyDragging) return;
+            if (e.cancelable) e.preventDefault();
+            const pt = getJoyPoint(e);
+            const clientX = pt.clientX, clientY = pt.clientY;
+
+            const r = joyZone.getBoundingClientRect(); 
+            let dx = clientX - (r.left + r.width/2), dy = clientY - (r.top + r.height/2);
+            let d = Math.sqrt(dx*dx + dy*dy), maxD = 35; 
+            if(d > maxD){ dx = (dx/d)*maxD; dy = (dy/d)*maxD; }
+
+            const deadZone = 6; // 死區：太小的位移不算移動，避免手指微抖造成角色亂晃
+            joyStick.style.transform = `translate(${dx}px, ${dy}px)`;
+            if (d < deadZone) { joyMove.x = 0; joyMove.y = 0; }
+            else { joyMove.x = dx / maxD; joyMove.y = dy / maxD; }
+        }
+        function onJoyEnd(e) {
+            if (e && e.changedTouches) {
+                let stillDown = false;
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === joyTouchId) stillDown = true;
+                }
+                if (!stillDown) return;
+            }
+            isJoyDragging = false; joyTouchId = null;
+            joyStick.style.transform = 'translate(0,0)'; joyMove = {x:0,y:0};
+        }
+
+        joyZone.addEventListener('mousedown', onJoyStart);
+        window.addEventListener('mousemove', (e) => {
+            if (isOrbiting) {
+                camTheta -= (e.clientX - lastX) * 0.007;
+                camPhi = Math.max(0.01, Math.min(Math.PI/2 - 0.05, camPhi + (e.clientY - lastY) * 0.005)); 
+                lastX = e.clientX; lastY = e.clientY;
+            } else { onJoyMove(e); }
+        });
+        window.addEventListener('mouseup', onJoyEnd);
+
+        // 觸控範圍改成整個外圈 joyZone（110px），不再只認中間 45px 的搖桿頭，手機上才好按中
+        joyZone.addEventListener('touchstart', onJoyStart, {passive: false});
+        window.addEventListener('touchmove', onJoyMove, {passive: false});
+        window.addEventListener('touchend', onJoyEnd, {passive: false});
+        window.addEventListener('touchcancel', onJoyEnd, {passive: false});
+
+        // --- 5b. 手機觸控視角旋轉：單指在搖桿以外的區域拖曳＝轉視角，對應滑鼠版本的拖曳功能 ---
+        let viewTouchId = null;
+        window.addEventListener('touchstart', (e) => {
+            if (e.target.closest('.interactive')) return; // 點在 UI 按鈕／搖桿上不觸發轉視角
+            if (viewTouchId !== null) return; // 已經有一根手指在轉視角了
+            const t = e.touches[0];
+            viewTouchId = t.identifier; lastX = t.clientX; lastY = t.clientY;
+            isOrbiting = true;
+        }, {passive: true});
+        window.addEventListener('touchmove', (e) => {
+            if (!isOrbiting || viewTouchId === null) return;
+            let t = null;
+            for (let i = 0; i < e.touches.length; i++) { if (e.touches[i].identifier === viewTouchId) t = e.touches[i]; }
+            if (!t) return;
+            camTheta -= (t.clientX - lastX) * 0.007;
+            camPhi = Math.max(0.01, Math.min(Math.PI/2 - 0.05, camPhi + (t.clientY - lastY) * 0.005));
+            lastX = t.clientX; lastY = t.clientY;
+        }, {passive: true});
+        function endViewTouch(e) {
+            if (viewTouchId === null) return;
+            let ended = false;
+            for (let i = 0; i < e.changedTouches.length; i++) { if (e.changedTouches[i].identifier === viewTouchId) ended = true; }
+            if (!ended) return;
+            const wasTap = isOrbiting;
+            isOrbiting = false; viewTouchId = null;
+            if (wasTap) { // 輕點（幾乎沒位移）視為「點地板移動」，比照滑鼠版本的點擊判斷
+                const t = e.changedTouches[0];
+                if (Math.abs(t.clientX - lastX) < 4 && Math.abs(t.clientY - lastY) < 4) handleStageClick(t.clientX, t.clientY);
+            }
+        }
+        window.addEventListener('touchend', endViewTouch, {passive: true});
+        window.addEventListener('touchcancel', endViewTouch, {passive: true});
+
+        // --- 6. 🛰️ 核心功能：動態邊緣 HUD 雷達計算引擎 🛰️ ---
+        function updateEdgeRadar() {
+            // 需跟蹤的三個關鍵目標
+            const targets = [
+                { domId: 'radar-merchant', pos: npcs[0].sprite.position, active: (player.currentLayer === 0) },
+                { domId: 'radar-smith', pos: npcs[1].sprite.position, active: (player.currentLayer === 0) },
+                { domId: 'radar-portal', pos: portalSprite.position, active: true }
+            ];
+
+            const margin = 25; // 限制在螢幕邊緣往內 25px 的地方
+            const w = window.innerWidth; const h = window.innerHeight;
+
+            targets.forEach(t => {
+                const el = document.getElementById(t.domId);
+                const distEl = document.getElementById('rd-' + t.domId.split('-')[1]);
+                if (!t.active) { el.style.display = 'none'; return; }
+
+                // 計算 3D 空間投影到螢幕的 2D 坐標
+                const screenPos = getScreenPosition(t.pos);
+                const dist = playerSprite.position.distanceTo(t.pos);
+                distEl.innerText = Math.floor(dist) + 'm';
+
+                // 檢查目標是否在螢幕視野外面 (或在相機背面)
+                const isOffscreen = (screenPos.x < 0 || screenPos.x > w || screenPos.y < 0 || screenPos.y > h || screenPos.isBehind);
+
+                if (isOffscreen) {
+                    el.style.display = 'flex';
+                    // 以螢幕中心點為原點發射向量，將外面的坐標硬鎖定在邊緣
+                    let cx = w / 2; let cy = h / 2;
+                    let dx = screenPos.x - cx; let dy = screenPos.y - cy;
+                    
+                    // 如果在背面，則將方向反轉向量
+                    if (screenPos.isBehind) { dx = -dx; dy = -dy; }
+
+                    let len = Math.sqrt(dx*dx + dy*dy);
+                    if (len === 0) len = 1;
+                    
+                    // 根據斜率射線投射到螢幕邊框
+                    let rx = dx; let ry = dy;
+                    const scaleX = (cx - margin) / Math.abs(dx);
+                    const scaleY = (cy - margin) / Math.abs(dy);
+                    const scale = Math.min(scaleX, scaleY);
+                    
+                    rx = cx + dx * scale;
+                    ry = cy + dy * scale;
+
+                    el.style.left = rx + 'px';
+                    el.style.top = ry + 'px';
+                } else {
+                    // 在視野內就不需要邊緣 HUD（玩家直接看得到物體）
+                    el.style.display = 'none';
+                }
+            });
+        }
+
+        // --- 7. 商店與交易機制 ---
+        let attackCooldown = false, isNearAnyMerchant = false;
+
+        function checkMerchantProximity() {
+            if (player.currentLayer !== 0) { isNearAnyMerchant = false; closeShopModal(); return; }
+            let nearestNpc = null; let minDist = 999;
+            npcs.forEach(n => {
+                let d = playerSprite.position.distanceTo(n.sprite.position);
+                if (d < minDist) { minDist = d; nearestNpc = n; }
+            });
+
+            if (minDist < 2.6) {
+                if (!isNearAnyMerchant) {
+                    isNearAnyMerchant = true;
+                    document.getElementById('shopModal').style.display = 'flex';
+                    printLog(`🧙 靠近了商舖掌櫃，已自動開啟商貿面板！`);
+                }
+            } else { if (isNearAnyMerchant) { isNearAnyMerchant = false; closeShopModal(); } }
+        }
+        function closeShopModal() { document.getElementById('shopModal').style.display = 'none'; }
+
+        function buyItem(type, cost) {
+            if (player.gold < cost) { printLog("❌ 金幣不足！"); return; }
+            player.gold -= cost;
+            if (type === 'cookie') player.cookies++;
+            else if (type === 'scroll') player.scrolls++;
+            else if (type === 'expPotion') { player.exp += (Math.random()*25 + 15); printLog("🧪 喝下藥水，經驗值暴漲！"); }
+            else if (type === 'armor1') { player.defense = 5; document.getElementById('arm1Btn').innerText = "已裝備"; }
+            else if (type === 'armor2') { player.defense = 25; document.getElementById('arm2Btn').innerText = "已裝備"; }
+            updateStatsUI(); renderInventoryUI();
+        }
+
+        function buyWeapon(tier, cost) {
+            if (player.gold < cost) { printLog("❌ 金幣不足！"); return; }
+            if (player.weaponTier >= tier) { printLog("❌ 已擁有更高階武器！"); return; }
+            player.gold -= cost; player.weaponTier = tier;
+            if(tier===1) player.weaponAtk = 10;
+            if(tier===2) player.weaponAtk = 30;
+            if(tier===3) player.weaponAtk = 75;
+            if(tier===4) player.weaponAtk = 160;
+            updateStatsUI(); printLog("⚔️ 武器升級！攻擊力大大增加。");
+        }
+
+        function toggleInventoryModal() {
+            const m = document.getElementById('inventoryModal');
+            if (m.style.display === 'flex') { m.style.display = 'none'; }
+            else { m.style.display = 'flex'; renderInventoryUI(); }
+        }
+
+        function renderInventoryUI() {
+            const gridEl = document.getElementById('invGrid'); gridEl.innerHTML = '';
+            for (let i = 0; i < 12; i++) {
+                const slot = document.createElement('div'); slot.className = 'inventory-slot';
+                if (inventory[i]) {
+                    const item = inventory[i]; slot.innerText = item.emoji;
+                    const priceTag = document.createElement('span'); priceTag.className = 'slot-sell-badge'; priceTag.innerText = `$${item.sellPrice}`;
+                    slot.appendChild(priceTag);
+
+                    slot.onclick = () => {
+                        if (player.currentLayer !== 0 || !isNearAnyMerchant) {
+                            printLog("❌ 必須在營地且靠近商人才能拋售回收戰利品！"); return;
+                        }
+                        player.gold += item.sellPrice;
+                        printLog(`💰 [${item.name}] 已回收，換得金幣 +${item.sellPrice} G！`);
+                        inventory.splice(i, 1);
+                        updateStatsUI(); renderInventoryUI();
+                    };
+                }
+                gridEl.appendChild(slot);
+            }
+        }
+
+        function useTownScroll() {
+            if (player.currentLayer === 0) return;
+            if (player.scrolls > 0) {
+                player.scrolls--; player.currentLayer = 0; playerSprite.position.set(0, 0.8, 2); player.isMovingToPos = false;
+                generateStageMobs(0); updateStatsUI(); printLog("📜 回城捲軸開啟！瞬間返回主營地。");
+            }
+        }
+        function useCookie() { if (player.cookies > 0) { player.cookies--; player.hp = player.maxHp; updateStatsUI(); } }
+
+        function updateStatsUI() {
+            document.getElementById('pHpBar').style.width = `${(player.hp / player.maxHp)*100}%`;
+            document.getElementById('pHpText').innerText = `${player.hp}/${player.maxHp}`;
+            document.getElementById('goldText').innerText = `💰 ${player.gold}`;
+            document.getElementById('defText').innerText = player.defense;
+            document.getElementById('cookieCount').innerText = player.cookies;
+            document.getElementById('scrollCount').innerText = player.scrolls;
+            document.getElementById('pAtkText').innerText = `Atk: ${20 + player.weaponAtk}-${40 + player.weaponAtk}`;
+        }
+
+        // --- 8. 戰鬥與打怪掉落 ---
+        function triggerAttack() {
+            if (attackCooldown) return; let target = player.target;
+            if (!target) {
+                let minDist = 7.0;
+                mobs.forEach(m => { if(m.hp>0 && playerSprite.position.distanceTo(m.sprite.position)<minDist){ minDist=playerSprite.position.distanceTo(m.sprite.position); target=m; } });
+                if (target) selectMob(target);
+            }
+            if (target) {
+                if (playerSprite.position.distanceTo(target.sprite.position) > 2.3) { player.targetPos = target.sprite.position.clone(); player.isMovingToPos = true; return; }
+                attackCooldown = true; let t = 0;
+                let anim = setInterval(() => {
+                    t += 0.25; playerSprite.position.y = 0.8 + Math.sin(t*2)*0.3;
+                    if (t >= Math.PI) {
+                        playerSprite.position.y = 0.8; clearInterval(anim); attackCooldown = false;
+                        let finalDmg = Math.floor(Math.random()*20) + 20 + player.weaponAtk; target.hp -= finalDmg; target.aggro = true;
+                        popDmgText(getScreenPosition(target.sprite.position).x, getScreenPosition(target.sprite.position).y, finalDmg, 'player-dmg'); updateTargetUI();
+                        
+                        if (target.hp <= 0) {
+                            player.gold += 20; player.exp += 30;
+                            scene.remove(target.sprite); target.ring.visible = false; player.target = null;
+                            document.getElementById('targetPanel').style.display = 'none';
+
+                            if (Math.random() < 0.65 && inventory.length < 12) {
+                                const loot = lootPool[Math.floor(Math.random() * lootPool.length)];
+                                inventory.push({ type: 'loot', id: loot.id, name: loot.name, emoji: loot.emoji, sellPrice: loot.sellPrice });
+                                printLog(`🎁 擊殺怪物，獲得 [${loot.emoji} ${loot.name}] 自動拾入背包！`);
+                            } else { printLog(`🎉 擊殺成功，獲得基礎酬金。`); }
+                            updateStatsUI();
+                        }
+                    }
+                }, 20);
+            }
+        }
+
+        // ⚔️ 自動攻擊：每幀檢查，若有存活怪物在攻擊範圍內且無冷卻，自動觸發攻擊
+        const AUTO_ATTACK_RANGE = 3.5; // 自動攻擊觸發距離（略大於手動攻擊距離 2.3，讓玩家提早開打）
+        function autoAttackNearbyMob() {
+            if (player.currentLayer === 0) return; // 營地不自動攻擊
+            if (attackCooldown) return;             // 攻擊冷卻中，跳過
+            if (player.hp <= 0) return;
+            // 找出最近的存活怪物，若在範圍內就自動攻擊
+            let nearest = null; let nearestDist = AUTO_ATTACK_RANGE;
+            mobs.forEach(m => {
+                if (m.hp <= 0) return;
+                const d = playerSprite.position.distanceTo(m.sprite.position);
+                if (d < nearestDist) { nearestDist = d; nearest = m; }
+            });
+            if (nearest) {
+                if (player.target !== nearest) selectMob(nearest); // 自動鎖定目標
+                triggerAttack();
+            }
+        }
+
+        // --- 9. 動態 AI 漫步排程 ---
+        setInterval(() => {
+            if (player.currentLayer === 0) {
+                npcs.forEach(n => {
+                    n.waitTimer--;
+                    if (n.waitTimer <= 0) {
+                        const randAng = Math.random() * Math.PI * 2; const randDist = Math.random() * 3.5; // 收縮散步半徑
+                        n.patrolTarget = new THREE.Vector3(n.startX + Math.cos(randAng)*randDist, 0.8, n.startZ + Math.sin(randAng)*randDist);
+                        n.waitTimer = 40 + Math.random() * 50;
+                    }
+                    if (n.patrolTarget) {
+                        if (n.sprite.position.distanceTo(n.patrolTarget) > 0.15) {
+                            const dir = new THREE.Vector3().subVectors(n.patrolTarget, n.sprite.position).normalize();
+                            moveSpriteWithCollision(n.sprite, dir.x * 0.02, dir.z * 0.02, 0.4);
+                            n.ring.position.set(n.sprite.position.x, 0.02, n.sprite.position.z);
+                        } else { n.patrolTarget = null; }
+                    }
+                });
+            }
+
+            if (player.currentLayer === 0) return;
+            mobs.forEach(m => {
+                if (m.hp <= 0) return;
+                let dist = playerSprite.position.distanceTo(m.sprite.position);
+                if (dist < m.aggroDist) m.aggro = true;
+
+                if (m.aggro) {
+                    if (dist < 1.6) {
+                        m.atkTimer -= 100;
+                        if (m.atkTimer <= 0) {
+                            m.atkTimer = 3000;
+                            let dmg = Math.max(1, Math.floor(10 * m.atkMult * Math.pow(1.2, player.currentLayer - 1)) - player.defense);
+                            player.hp = Math.max(0, player.hp - dmg); updateStatsUI();
+                            popDmgText(getScreenPosition(playerSprite.position).x, getScreenPosition(playerSprite.position).y+20, dmg, 'mob-dmg');
+                            if(player.hp<=0){ player.currentLayer=0; generateStageMobs(0); playerSprite.position.set(0,0.8,2); player.hp=player.maxHp; updateStatsUI(); }
+                        }
+                    } else {
+                        m.atkTimer = 3000;
+                        const chaseDir = new THREE.Vector3().subVectors(playerSprite.position, m.sprite.position).normalize();
+                        moveSpriteWithCollision(m.sprite, chaseDir.x * m.speed, chaseDir.z * m.speed, 0.4);
+                    }
+                } else {
+                    m.patrolWaitTimer--;
+                    if (m.patrolWaitTimer <= 0) {
+                        const randA = Math.random()*Math.PI*2; const randD = Math.random()*3;
+                        m.patrolTarget = new THREE.Vector3(m.startX + Math.cos(randA)*randD, 0.8, m.startZ + Math.sin(randA)*randD);
+                        m.patrolWaitTimer = 30 + Math.random()*40;
+                    }
+                    if (m.patrolTarget) {
+                        if (m.sprite.position.distanceTo(m.patrolTarget) > 0.2) {
+                            const pdir = new THREE.Vector3().subVectors(m.patrolTarget, m.sprite.position).normalize();
+                            moveSpriteWithCollision(m.sprite, pdir.x * 0.025, pdir.z * 0.025, 0.4);
+                        } else { m.patrolTarget = null; }
+                    }
+                }
+            });
+        }, 100);
+
+        let onPortalCooldown = false;
+        function checkPortalTrigger() {
+            if (onPortalCooldown) return;
+            if (playerSprite.position.distanceTo(new THREE.Vector3(portalSprite.position.x, 0.8, portalSprite.position.z)) < 1.6) {
+                onPortalCooldown = true; player.currentLayer++; player.isMovingToPos = false; playerSprite.position.set(0, 0.8, 2);
+                document.getElementById('stageLayerText').innerText = `地下城 第 ${player.currentLayer} 層`;
+                generateStageMobs(player.currentLayer);
+                printLog(`😈 深入無盡地下城第 [ ${player.currentLayer} ] 層！`);
+                setTimeout(() => { onPortalCooldown = false; }, 2000);
+            }
+        }
+
+        // --- 10. 主迴圈渲染與投影計算 ---
+
+        // ====== ✂️ 選色去背功能（點圖取色，去除該顏色區塊）======
+        let pendingAvatarOrigDataUrl = null;   // 使用者剛選取、尚未確認套用的原圖
+        let pendingAvatarResultDataUrl = null; // 去背（或未去背）後，待套用的結果圖
+        let pendingAvatarPickedColor = null;   // 使用者點選的目標去背顏色 {r,g,b}
+
+        // 更新「已選取顏色」的色塊與文字顯示
+        function setPickedColor(r, g, b) {
+            pendingAvatarPickedColor = { r, g, b };
+            const hex = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+            document.getElementById('avatarColorSwatch').style.background = hex;
+            document.getElementById('avatarColorHex').innerText = hex;
+        }
+
+        // 使用者點擊原圖：取出該像素的顏色，設為去背目標色，並重新處理預覽
+        function pickAvatarColor(e) {
+            const canvas = document.getElementById('avatarPreviewOrigCanvas');
+            if (!canvas.width) return;
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            const x = Math.min(canvas.width - 1, Math.max(0, Math.floor((e.clientX - rect.left) * scaleX)));
+            const y = Math.min(canvas.height - 1, Math.max(0, Math.floor((e.clientY - rect.top) * scaleY)));
+            const ctx = canvas.getContext('2d');
+            const px = ctx.getImageData(x, y, 1, 1).data;
+            setPickedColor(px[0], px[1], px[2]);
+            reprocessAvatarPreview();
+        }
+
+        // 將圖片畫到 canvas 上，並把「與目標顏色相近」的像素去除（alpha 設為 0），回傳去背後的 dataURL
+        function removeColorBackground(dataUrl, targetColor, tolerance, callback) {
+            const img = new Image();
+            img.onload = function () {
+                const canvas = document.createElement('canvas');
+                canvas.width = img.width; canvas.height = img.height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0);
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const d = imgData.data;
+                // tolerance: 0~100，數字越大，與目標顏色越不接近的像素也會一併被去除
+                const maxDist = (tolerance / 100) * 441; // 441 ≈ sqrt(255²×3)，RGB空間最大可能距離
+                for (let i = 0; i < d.length; i += 4) {
+                    const dr = d[i] - targetColor.r, dg = d[i + 1] - targetColor.g, db = d[i + 2] - targetColor.b;
+                    const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+                    if (dist <= maxDist) d[i + 3] = 0; // 設為完全透明
+                }
+                ctx.putImageData(imgData, 0, 0);
+                callback(canvas.toDataURL('image/png'));
+            };
+            img.src = dataUrl;
+        }
+
+        function handleAvatarUpload(e) {
+            const file = e.target.files[0]; if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (evt) {
+                pendingAvatarOrigDataUrl = evt.target.result;
+                const img = new Image();
+                img.onload = function () {
+                    const canvas = document.getElementById('avatarPreviewOrigCanvas');
+                    canvas.width = img.width; canvas.height = img.height;
+                    canvas.getContext('2d').drawImage(img, 0, 0);
+                    // 預設先以左上角像素的顏色當作初始去背目標色（常見為底色），使用者仍可再點圖重新選色
+                    const px = canvas.getContext('2d').getImageData(0, 0, 1, 1).data;
+                    setPickedColor(px[0], px[1], px[2]);
+                    document.getElementById('avatarRemoveBgToggle').checked = true;
+                    document.getElementById('avatarBgTolerance').value = 35;
+                    reprocessAvatarPreview();
+                };
+                img.src = pendingAvatarOrigDataUrl;
+                document.getElementById('avatarPreviewModal').style.display = 'flex';
+            };
+            reader.readAsDataURL(file);
+            e.target.value = ''; // 允許重複選同一張圖片也能觸發 onchange
+        }
+
+        // 依目前去背開關／已選取顏色／容許度設定，重新產生右側預覽圖
+        function reprocessAvatarPreview() {
+            if (!pendingAvatarOrigDataUrl) return;
+            const enabled = document.getElementById('avatarRemoveBgToggle').checked;
+            const tolerance = parseInt(document.getElementById('avatarBgTolerance').value, 10);
+            if (!enabled || !pendingAvatarPickedColor) {
+                pendingAvatarResultDataUrl = pendingAvatarOrigDataUrl;
+                document.getElementById('avatarPreviewResult').src = pendingAvatarResultDataUrl;
+                return;
+            }
+            removeColorBackground(pendingAvatarOrigDataUrl, pendingAvatarPickedColor, tolerance, (resultUrl) => {
+                pendingAvatarResultDataUrl = resultUrl;
+                document.getElementById('avatarPreviewResult').src = resultUrl;
+            });
+        }
+
+        // 確認套用：將最終結果圖套到玩家頭像 UI 與 3D 角色貼圖上
+        function confirmAvatarPreview() {
+            if (!pendingAvatarResultDataUrl) { document.getElementById('avatarPreviewModal').style.display = 'none'; return; }
+            player.avatarDataUrl = pendingAvatarResultDataUrl;
+            document.getElementById('uiAvatar').innerHTML = `<img src="${pendingAvatarResultDataUrl}" />`;
+            new THREE.TextureLoader().load(pendingAvatarResultDataUrl, (tex) => { playerSprite.material.map = tex; playerSprite.material.needsUpdate = true; });
+            document.getElementById('avatarPreviewModal').style.display = 'none';
+            printLog('🖼️ 角色外觀已更新！');
+            pendingAvatarOrigDataUrl = null; pendingAvatarResultDataUrl = null; pendingAvatarPickedColor = null;
+        }
+        function cancelAvatarPreview() {
+            document.getElementById('avatarPreviewModal').style.display = 'none';
+            pendingAvatarOrigDataUrl = null; pendingAvatarResultDataUrl = null; pendingAvatarPickedColor = null;
+        }
+
+        function triggerAvatarClick() { document.getElementById('avatarUploader').click(); }
+        function toggleDataModal() { const m = document.getElementById('dataModal'); m.style.display = (m.style.display === 'flex') ? 'none' : 'flex'; exportGameData(); }
+
+        // ====== 💾 存檔資料：組裝 / 套用 ======
+        function buildSaveData() {
+            return {
+                version: 1,
+                savedAt: new Date().toISOString(),
+                player: {
+                    hp: player.hp, maxHp: player.maxHp, lv: player.lv, exp: player.exp, gold: player.gold,
+                    cookies: player.cookies, scrolls: player.scrolls, defense: player.defense,
+                    weaponAtk: player.weaponAtk, weaponTier: player.weaponTier, armorTier: player.armorTier,
+                    currentLayer: player.currentLayer, avatarDataUrl: player.avatarDataUrl || null
+                },
+                inventory: inventory
+            };
+        }
+
+        function applySaveData(data) {
+            if (!data || !data.player) { printLog('❌ 存檔格式錯誤，無法讀取！'); return; }
+            const p = data.player;
+            Object.assign(player, {
+                hp: p.hp ?? player.hp, maxHp: p.maxHp ?? player.maxHp, lv: p.lv ?? player.lv, exp: p.exp ?? player.exp,
+                gold: p.gold ?? player.gold, cookies: p.cookies ?? player.cookies, scrolls: p.scrolls ?? player.scrolls,
+                defense: p.defense ?? player.defense, weaponAtk: p.weaponAtk ?? player.weaponAtk,
+                weaponTier: p.weaponTier ?? player.weaponTier, armorTier: p.armorTier ?? player.armorTier,
+                avatarDataUrl: p.avatarDataUrl || player.avatarDataUrl
+            });
+            inventory = Array.isArray(data.inventory) ? data.inventory : inventory;
+
+            // 還原頭像外觀
+            if (player.avatarDataUrl) {
+                document.getElementById('uiAvatar').innerHTML = `<img src="${player.avatarDataUrl}" />`;
+                new THREE.TextureLoader().load(player.avatarDataUrl, (tex) => { playerSprite.material.map = tex; playerSprite.material.needsUpdate = true; });
+            }
+            // 還原武器/防具按鈕外觀
+            if (player.weaponTier >= 1) document.getElementById('wep1Btn').innerText = '已擁有';
+            if (player.weaponTier >= 2) document.getElementById('wep2Btn').innerText = '已擁有';
+            if (player.weaponTier >= 3) document.getElementById('wep3Btn').innerText = '已擁有';
+            if (player.weaponTier >= 4) document.getElementById('wep4Btn').innerText = '已擁有';
+            if (player.defense >= 5) document.getElementById('arm1Btn').innerText = '已裝備';
+            if (player.defense >= 25) document.getElementById('arm2Btn').innerText = '已裝備';
+
+            // 還原所在樓層與角色位置
+            player.currentLayer = p.currentLayer || 0;
+            document.getElementById('stageLayerText').innerText = player.currentLayer === 0 ? '安全營地 (Town)' : `地下城 第 ${player.currentLayer} 層`;
+            generateStageMobs(player.currentLayer);
+            playerSprite.position.set(0, 0.8, player.currentLayer === 0 ? 2 : 0);
+            player.isMovingToPos = false; player.target = null;
+            document.getElementById('targetPanel').style.display = 'none';
+
+            updateStatsUI(); renderInventoryUI(); exportGameData();
+        }
+
+        function exportGameData() { document.getElementById('ioTextArea').value = JSON.stringify(buildSaveData()); }
+
+        // ====== 📁 本地端檔案 匯出 / 匯入 ======
+        function downloadGameDataFile() {
+            const jsonStr = JSON.stringify(buildSaveData(), null, 2);
+            const blob = new Blob([jsonStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = `flyff_save_${Date.now()}.json`;
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            printLog('⬇️ 存檔已匯出到本機下載資料夾！');
+        }
+
+        function triggerLocalImport() { document.getElementById('localImportInput').click(); }
+
+        function handleLocalImportFile(e) {
+            const file = e.target.files[0]; if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (evt) {
+                try {
+                    const data = JSON.parse(evt.target.result);
+                    applySaveData(data);
+                    printLog('⬆️ 已成功從本機檔案匯入存檔進度！');
+                } catch (err) {
+                    console.error(err);
+                    printLog('❌ 匯入失敗，檔案格式不是有效的 JSON 存檔！');
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        }
+        
+        // 精準的 3D -> 2D 螢幕坐標轉換函數（包含背面檢測）
+        function getScreenPosition(pos) {
+            const tempV = pos.clone();
+            tempV.project(camera);
+            return {
+                x: (tempV.x * .5 + .5) * window.innerWidth,
+                y: (tempV.y * -.5 + .5) * window.innerHeight,
+                isBehind: tempV.z > 1 // z > 1 代表在相機裁剪平面之外/背面
+            };
+        }
+
+        function popDmgText(x, y, txt, cls) { const el = document.createElement('div'); el.className = `damage-text ${cls}`; el.innerText = txt; el.style.left = x+'px'; el.style.top = y+'px'; document.body.appendChild(el); setTimeout(() => el.remove(), 500); }
+        function printLog(msg) { document.getElementById('mainNotice').innerHTML = `<div>${msg}</div>`; }
+
+        function animate() {
+            requestAnimationFrame(animate); globalTime += 0.05;
+
+            // 搖桿滑動控制（依目前鏡頭角度 camTheta 換算，讓推桿方向永遠對應畫面上看到的方向）
+            if (joyMove.x !== 0 || joyMove.y !== 0) {
+                const moveX =  joyMove.x * Math.cos(camTheta) + joyMove.y * Math.sin(camTheta);
+                const moveZ = -joyMove.x * Math.sin(camTheta) + joyMove.y * Math.cos(camTheta);
+                moveSpriteWithCollision(playerSprite, moveX * 0.11, moveZ * 0.11, 0.45);
+                player.isMovingToPos = false;
+            } else if (player.isMovingToPos && player.targetPos) {
+                if (playerSprite.position.distanceTo(player.targetPos) > 0.15) {
+                    const moveDir = new THREE.Vector3().subVectors(player.targetPos, playerSprite.position).normalize();
+                    moveSpriteWithCollision(playerSprite, moveDir.x * 0.11, moveDir.z * 0.11, 0.45);
+                } else { player.isMovingToPos = false; }
+            }
+
+            portalSprite.position.y = 0.9 + Math.sin(globalTime * 1.5) * 0.08;
+            mobs.forEach(m => { if(m.hp>0){ m.sprite.position.y = 0.8 + Math.sin(globalTime * 2 + m.bobOffset)*0.04; m.ring.position.set(m.sprite.position.x, 0.02, m.sprite.position.z); } });
+
+            checkMerchantProximity(); checkPortalTrigger();
+            
+            // 📡 核心調用：即時更新邊緣 HUD 指引雷達 📡
+            updateEdgeRadar();
+
+            // 🌐 多人連線：更新其他玩家的動畫、名牌位置，並週期性廣播自己的狀態
+            updateRemotePlayersVisual();
+            mpBroadcastTick();
+
+            // 🎵 依目前所在營地／地下城，更新背景配樂的淡入淡出
+            updateBgmZone();
+
+            // ⚔️ 自動攻擊：玩家靠近怪物時自動觸發攻擊，不需手動點擊
+            autoAttackNearbyMob();
+
+            if (player.exp >= 100) { player.exp = 0; player.lv++; document.getElementById('playerLv').innerText = player.lv; printLog(`🎊 突破升級至 Lv.${player.lv}！`); }
+            document.getElementById('expPercent').innerText = player.exp.toFixed(2) + "%";
+
+            // 相機追隨
+            camera.position.x = playerSprite.position.x + camRadius * Math.sin(camPhi) * Math.sin(camTheta);
+            camera.position.y = playerSprite.position.y + camRadius * Math.cos(camPhi);
+            camera.position.z = playerSprite.position.z + camRadius * Math.sin(camPhi) * Math.cos(camTheta);
+            camera.lookAt(playerSprite.position.x, playerSprite.position.y, playerSprite.position.z);
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+
+        // ============================================================
+        // 🌐 多人連線模組（使用開源 PeerJS / WebRTC，房間制 P2P 連線）
+        // 功能：房間建立／加入、玩家位置同步、房間聊天室、玩家間道具與金幣交易
+        // ============================================================
+
+        const MP_ROOM_PREFIX = 'tristan-adv-'; // PeerJS 公開雲端房間 ID 前綴，避免與其他應用衝突
+        let mpPeer = null;            // 自己的 PeerJS 實體
+        let mpIsHost = false;         // 是否為房主（房主同時負責轉發訊息給所有人，達到「房間」效果）
+        let mpRoomName = '';          // 目前所在房間名稱（使用者輸入的原始字串）
+        let mpMyId = '';              // 自己的唯一識別碼（暱稱+隨機碼，作為跨連線的玩家ID）
+        let mpConnections = {};       // { peerId: DataConnection } 與我直接相連的連線（房主對所有人；玩家對房主）
+        let mpRemotePlayers = {};     // { peerId: { nickname, x, z, layer, hp, maxHp, lv, avatarDataUrl, sprite, nameTagEl, lastUpdate } }
+        let mpConnected = false;      // 是否已成功進入房間（單人模式則為 false）
+        let mpLastBroadcast = 0;      // 節流用：避免位置封包送太快
+
+        function genShortId() { return Math.random().toString(36).slice(2, 8); }
+
+        // --- 大廳：建立房間（自己當房主） ---
+        function hostRoom() {
+            const nick = (document.getElementById('mpNickInput').value || '').trim();
+            const room = (document.getElementById('mpRoomInput').value || '').trim();
+            if (!nick) { setLobbyStatus('❌ 請先輸入你的暱稱'); return; }
+            if (!room) { setLobbyStatus('❌ 請先輸入房間名稱'); return; }
+            unlockBgmAudio(); // 🎵 必須在點擊事件的同步流程內解鎖音訊，不能等到非同步連線完成後才呼叫
+            myNickname = nick; mpRoomName = room; mpIsHost = true;
+            mpMyId = nick + '-' + genShortId();
+            setLobbyStatus('🔄 正在建立房間，請稍候...');
+
+            const hostPeerId = MP_ROOM_PREFIX + slugifyRoomName(room);
+            mpPeer = new Peer(hostPeerId, { debug: 1 });
+
+            mpPeer.on('open', (id) => {
+                mpConnected = true;
+                setLobbyStatus(`✅ 房間已建立！房間名稱：${room}`);
+                printLog(`🏠 你已建立房間「${room}」，等待其他冒險者加入！`);
+                finishEnterGame();
+            });
+            mpPeer.on('connection', (conn) => { setupHostIncomingConnection(conn); });
+            mpPeer.on('error', (err) => {
+                console.error(err);
+                if (err.type === 'unavailable-id') {
+                    setLobbyStatus('⚠️ 此房間名稱已有房主在線，改用「加入房間」吧！');
+                } else {
+                    setLobbyStatus('❌ 建立房間失敗：' + err.type);
+                }
+            });
+        }
+
+        // --- 大廳：加入房間（連到房主） ---
+        function joinRoom() {
+            const nick = (document.getElementById('mpNickInput').value || '').trim();
+            const room = (document.getElementById('mpRoomInput').value || '').trim();
+            if (!nick) { setLobbyStatus('❌ 請先輸入你的暱稱'); return; }
+            if (!room) { setLobbyStatus('❌ 請先輸入想加入的房間名稱'); return; }
+            unlockBgmAudio(); // 🎵 同步解鎖音訊，避免非同步連線完成後才啟動而被瀏覽器擋下
+            myNickname = nick; mpRoomName = room; mpIsHost = false;
+            mpMyId = nick + '-' + genShortId();
+            setLobbyStatus('🔄 正在連線到房間，請稍候...');
+
+            mpPeer = new Peer(mpMyId, { debug: 1 });
+            mpPeer.on('open', () => {
+                const hostPeerId = MP_ROOM_PREFIX + slugifyRoomName(room);
+                const conn = mpPeer.connect(hostPeerId, { reliable: true });
+                setupOutgoingConnectionToHost(conn);
+            });
+            mpPeer.on('error', (err) => {
+                console.error(err);
+                if (err.type === 'peer-unavailable') {
+                    setLobbyStatus('❌ 找不到此房間，請確認房間名稱是否正確，或對方尚未建立房間');
+                } else {
+                    setLobbyStatus('❌ 連線失敗：' + err.type);
+                }
+            });
+        }
+
+        function slugifyRoomName(room) {
+            // 將房間名稱轉成安全可用於 PeerJS ID 的字串（保留中英文數字，其餘轉成-）
+            return encodeURIComponent(room.trim().toLowerCase()).replace(/%/g, '_');
+        }
+
+        function setLobbyStatus(msg) { const el = document.getElementById('mpLobbyStatus'); if (el) el.innerText = msg; }
+
+        // --- 單人模式：直接跳過連線，開始遊戲 ---
+        function startSoloMode() {
+            const nick = (document.getElementById('mpNickInput').value || '').trim();
+            unlockBgmAudio(); // 🎵 同步解鎖音訊
+            myNickname = nick || '飛飛勇者';
+            mpConnected = false; mpIsHost = false; mpRoomName = '';
+            finishEnterGame();
+        }
+
+        function finishEnterGame() {
+            document.getElementById('mpLobbyOverlay').style.display = 'none';
+            document.getElementById('uiPlayerName').innerText = myNickname;
+            updateMpConnBadge();
+            updateMpInfoModal();
+            if (mpConnected) printLog(`🌐 已連線至房間「${mpRoomName}」，盡情冒險吧！`);
+            startBgm(); // 🎵 大廳按鈕點擊屬於使用者手勢，瀏覽器允許在此啟動音訊
+        }
+
+        function updateMpConnBadge() {
+            const badge = document.getElementById('mpConnBadge');
+            if (!mpConnected) { badge.style.display = 'none'; return; }
+            badge.style.display = 'block';
+            badge.className = 'mp-conn-badge connected';
+            const count = Object.keys(mpRemotePlayers).length;
+            badge.innerText = `🌐 房間：${mpRoomName}（${count + 1}人）`;
+        }
+
+        // ---------------- 房主端：接受多名玩家連線並互相轉發訊息 ----------------
+        function setupHostIncomingConnection(conn) {
+            conn.on('open', () => {
+                mpConnections[conn.peer] = conn;
+                // 告知新加入者：目前房間內所有人的基本資料
+                conn.send({ type: 'welcome', you: mpMyId, hostNickname: myNickname });
+                broadcastSystemChat(`${conn.metadata && conn.metadata.nickname ? conn.metadata.nickname : '一位冒險者'} 加入了房間`);
+            });
+            conn.on('data', (data) => handleIncomingData(conn.peer, data, true));
+            conn.on('close', () => { removeRemotePlayer(conn.peer); delete mpConnections[conn.peer]; });
+        }
+
+        // ---------------- 玩家端：連到房主 ----------------
+        function setupOutgoingConnectionToHost(conn) {
+            conn.on('open', () => {
+                mpConnections[conn.peer] = conn;
+                mpConnected = true;
+                conn.send({ type: 'hello', id: mpMyId, nickname: myNickname, avatarDataUrl: player.avatarDataUrl });
+                setLobbyStatus(`✅ 已連線進入房間：${mpRoomName}`);
+                finishEnterGame();
+            });
+            conn.on('data', (data) => handleIncomingData(conn.peer, data, false));
+            conn.on('close', () => {
+                printLog('⚠️ 與房主的連線已中斷');
+                mpConnected = false; updateMpConnBadge();
+            });
+        }
+
+        // 房主轉發：把某個來源傳來的訊息，廣播給除了來源以外的所有其他連線
+        function relayToOthers(exceptPeerId, data) {
+            Object.keys(mpConnections).forEach(pid => {
+                if (pid !== exceptPeerId) { try { mpConnections[pid].send(data); } catch(e){} }
+            });
+        }
+
+        // 統一收訊處理（isHost 代表「我是房主，收到某個玩家傳來的訊息」）
+        function handleIncomingData(fromPeerId, data, isHost) {
+            if (!data || !data.type) return;
+            switch (data.type) {
+                case 'hello': {
+                    // 玩家端首次自我介紹（只有房主會收到）
+                    ensureRemotePlayer(fromPeerId, data.nickname, data.avatarDataUrl);
+                    if (isHost) {
+                        // 房主：把這位新玩家的資料廣播給其他人，並把自己＋其他人現況回傳給新玩家
+                        relayToOthers(fromPeerId, { type: 'player_joined', id: fromPeerId, nickname: data.nickname, avatarDataUrl: data.avatarDataUrl });
+                        mpConnections[fromPeerId].send({ type: 'player_joined', id: mpMyId, nickname: myNickname, avatarDataUrl: player.avatarDataUrl, isHostInfo: true });
+                        Object.keys(mpRemotePlayers).forEach(pid => {
+                            if (pid !== fromPeerId) {
+                                const rp = mpRemotePlayers[pid];
+                                mpConnections[fromPeerId].send({ type: 'player_joined', id: pid, nickname: rp.nickname, avatarDataUrl: rp.avatarDataUrl });
+                            }
+                        });
+                        broadcastSystemChat(`${data.nickname} 加入了房間`);
+                    }
+                    updateMpInfoModal(); updateMpConnBadge();
+                    break;
+                }
+                case 'player_joined': {
+                    ensureRemotePlayer(data.id, data.nickname, data.avatarDataUrl);
+                    updateMpInfoModal(); updateMpConnBadge();
+                    if (isHost) relayToOthers(fromPeerId, data);
+                    break;
+                }
+                case 'state': {
+                    // 玩家位置／狀態同步封包
+                    applyRemoteState(data.id || fromPeerId, data);
+                    if (isHost) relayToOthers(fromPeerId, data);
+                    break;
+                }
+                case 'chat': {
+                    appendChatMessage(data.nickname, data.text, false);
+                    if (isHost) relayToOthers(fromPeerId, data);
+                    break;
+                }
+                case 'sys_chat': {
+                    appendChatMessage(null, data.text, false, true);
+                    if (isHost) relayToOthers(fromPeerId, data);
+                    break;
+                }
+                case 'trade_invite': case 'trade_update': case 'trade_cancel': case 'trade_confirm': {
+                    handleTradeNetworkMessage(fromPeerId, data);
+                    if (isHost && data.targetId && data.targetId !== mpMyId) {
+                        // 房主代為轉發給目標玩家（若目標不是房主自己）
+                        const targetConn = mpConnections[data.targetId];
+                        if (targetConn) { try { targetConn.send(data); } catch(e){} }
+                    }
+                    break;
+                }
+            }
+        }
+
+        function ensureRemotePlayer(id, nickname, avatarDataUrl) {
+            if (id === mpMyId) return;
+            if (mpRemotePlayers[id]) { mpRemotePlayers[id].nickname = nickname; return; }
+            const sprite = createEmojiSprite('🧑‍🚀', 1.6);
+            sprite.position.set(0, 0.8, 2);
+            scene.add(sprite);
+            if (avatarDataUrl) { new THREE.TextureLoader().load(avatarDataUrl, (tex) => { sprite.material.map = tex; sprite.material.needsUpdate = true; }); }
+
+            const nameTagEl = document.createElement('div');
+            nameTagEl.className = 'remote-name-tag';
+            nameTagEl.innerHTML = `${nickname} <span class="remote-trade-btn" onclick="requestTradeWith('${id}','${nickname.replace(/'/g, "")}')">🤝交易</span>`;
+            document.body.appendChild(nameTagEl);
+
+            mpRemotePlayers[id] = {
+                nickname: nickname || '冒險者', x: 0, z: 2, layer: 0, hp: 170, maxHp: 170, lv: 1,
+                avatarDataUrl: avatarDataUrl || null, sprite, nameTagEl, lastUpdate: Date.now()
+            };
+        }
+
+        function removeRemotePlayer(id) {
+            const rp = mpRemotePlayers[id];
+            if (!rp) return;
+            scene.remove(rp.sprite);
+            if (rp.nameTagEl && rp.nameTagEl.parentNode) rp.nameTagEl.parentNode.removeChild(rp.nameTagEl);
+            delete mpRemotePlayers[id];
+            updateMpInfoModal(); updateMpConnBadge();
+            printLog(`👋 ${rp.nickname} 離開了房間`);
+        }
+
+        function applyRemoteState(id, data) {
+            ensureRemotePlayer(id, data.nickname || (mpRemotePlayers[id] && mpRemotePlayers[id].nickname) || '冒險者', null);
+            const rp = mpRemotePlayers[id]; if (!rp) return;
+            rp.targetX = data.x; rp.targetZ = data.z; rp.layer = data.layer;
+            rp.hp = data.hp; rp.maxHp = data.maxHp; rp.lv = data.lv;
+            rp.sprite.visible = (data.layer === player.currentLayer);
+            rp.lastUpdate = Date.now();
+        }
+
+        // 每一影格：讓遠端玩家平滑移動到最新收到的位置，並更新螢幕上的名牌座標
+        function updateRemotePlayersVisual() {
+            Object.keys(mpRemotePlayers).forEach(id => {
+                const rp = mpRemotePlayers[id];
+                if (rp.targetX !== undefined) {
+                    rp.sprite.position.x += (rp.targetX - rp.sprite.position.x) * 0.18;
+                    rp.sprite.position.z += (rp.targetZ - rp.sprite.position.z) * 0.18;
+                    rp.sprite.position.y = 0.8 + Math.sin(globalTime * 2) * 0.04;
+                }
+                if (rp.nameTagEl) {
+                    if (!rp.sprite.visible) { rp.nameTagEl.style.display = 'none'; }
+                    else {
+                        const sp = getScreenPosition(new THREE.Vector3(rp.sprite.position.x, rp.sprite.position.y + 0.9, rp.sprite.position.z));
+                        if (sp.isBehind || sp.x < -50 || sp.x > window.innerWidth + 50 || sp.y < -50 || sp.y > window.innerHeight + 50) {
+                            rp.nameTagEl.style.display = 'none';
+                        } else {
+                            rp.nameTagEl.style.display = 'block';
+                            rp.nameTagEl.style.left = sp.x + 'px';
+                            rp.nameTagEl.style.top = sp.y + 'px';
+                        }
+                    }
+                }
+            });
+        }
+
+        // 節流送出自己的狀態（約每 120ms 一次，避免洗版）
+        function mpBroadcastTick() {
+            if (!mpConnected) return;
+            const now = Date.now();
+            if (now - mpLastBroadcast < 120) return;
+            mpLastBroadcast = now;
+            const payload = {
+                type: 'state', id: mpMyId, nickname: myNickname,
+                x: playerSprite.position.x, z: playerSprite.position.z,
+                layer: player.currentLayer, hp: player.hp, maxHp: player.maxHp, lv: player.lv
+            };
+            sendToAllPeers(payload);
+        }
+
+        function sendToAllPeers(payload) {
+            Object.keys(mpConnections).forEach(pid => { try { mpConnections[pid].send(payload); } catch(e){} });
+        }
+
+        function broadcastSystemChat(text) {
+            appendChatMessage(null, text, false, true);
+            sendToAllPeers({ type: 'sys_chat', text });
+        }
+
+        // ---------------- 💬 聊天室 ----------------
+        let chatUnread = 0;
+        function toggleChatPanel() {
+            const panel = document.getElementById('chatPanel');
+            const willOpen = panel.style.display !== 'flex';
+            panel.style.display = willOpen ? 'flex' : 'none';
+            if (willOpen) { chatUnread = 0; updateChatUnreadBadge(); document.getElementById('chatInputBox').focus(); }
+        }
+        function updateChatUnreadBadge() {
+            const badge = document.getElementById('chatUnreadBadge');
+            if (chatUnread > 0) { badge.style.display = 'flex'; badge.innerText = chatUnread > 9 ? '9+' : chatUnread; }
+            else { badge.style.display = 'none'; }
+        }
+        function sendChatMessage() {
+            const input = document.getElementById('chatInputBox');
+            const text = input.value.trim();
+            if (!text) return;
+            input.value = '';
+            appendChatMessage(myNickname, text, true);
+            if (mpConnected) sendToAllPeers({ type: 'chat', nickname: myNickname, text });
+        }
+        function appendChatMessage(nickname, text, isMine, isSystem) {
+            const wrap = document.getElementById('chatMessages');
+            const div = document.createElement('div');
+            if (isSystem) {
+                div.className = 'chat-msg sys'; div.innerText = `※ ${text}`;
+            } else {
+                div.className = 'chat-msg ' + (isMine ? 'me' : 'them');
+                div.innerHTML = `<span class="who">${escapeHtml(nickname)}：</span>${escapeHtml(text)}`;
+            }
+            wrap.appendChild(div);
+            wrap.scrollTop = wrap.scrollHeight;
+            const panel = document.getElementById('chatPanel');
+            if (!isMine && panel.style.display !== 'flex') { chatUnread++; updateChatUnreadBadge(); }
+        }
+        function escapeHtml(s) { const d = document.createElement('div'); d.innerText = s; return d.innerHTML; }
+
+        // ---------------- 🌐 房間資訊視窗 ----------------
+        function toggleMpInfoModal() {
+            const m = document.getElementById('mpInfoModal');
+            if (m.style.display === 'flex') { m.style.display = 'none'; }
+            else { m.style.display = 'flex'; updateMpInfoModal(); }
+        }
+        function updateMpInfoModal() {
+            document.getElementById('mpInfoRoomName').innerText = mpConnected ? mpRoomName : '（單人模式，未連線）';
+            document.getElementById('mpInfoMyRole').innerText = mpConnected ? (mpIsHost ? '🏠 房主' : '🚪 玩家') : '--';
+            document.getElementById('mpInfoStatus').innerText = mpConnected ? '✅ 連線中' : '⚪ 未連線';
+            const listEl = document.getElementById('mpPlayerList');
+            const ids = Object.keys(mpRemotePlayers);
+            if (ids.length === 0) { listEl.innerHTML = '<div style="font-size:10px;color:#888;text-align:center;">尚無其他玩家</div>'; return; }
+            listEl.innerHTML = ids.map(id => {
+                const rp = mpRemotePlayers[id];
+                return `<div class="mp-target-row"><span>${escapeHtml(rp.nickname)} (Lv.${rp.lv})</span><span class="remote-trade-btn" onclick="requestTradeWith('${id}','${rp.nickname.replace(/'/g,'')}')">🤝 交易</span></div>`;
+            }).join('');
+        }
+
+        // ============================================================
+        // 🤝 玩家間交易系統
+        // ============================================================
+        let tradeState = null; // { partnerId, partnerName, myOffer:{gold, items:[idx,...]}, theirOffer:{gold, items:[]}, myReady, theirReady }
+
+        function requestTradeWith(peerId, nickname) {
+            if (!mpConnected) { printLog('❌ 單人模式無法交易，請先連線到房間！'); return; }
+            if (tradeState) { printLog('⚠️ 你已在另一筆交易中，請先取消！'); return; }
+            tradeState = { partnerId: peerId, partnerName: nickname, myOffer: { gold: 0, items: [] }, theirOffer: { gold: 0, items: [] }, myReady: false, theirReady: false };
+            sendTradeMsg('trade_invite', { });
+            openTradeModalUI();
+            printLog(`🤝 已送出交易邀請給 ${nickname}`);
+        }
+
+        function sendTradeMsg(type, extra) {
+            if (!tradeState) return;
+            const payload = Object.assign({ type, targetId: tradeState.partnerId, fromId: mpMyId, fromName: myNickname }, extra || {});
+            // 若我是房主，直接找到該玩家的連線送出；若我是玩家端，一律送給房主，由房主轉發
+            if (mpIsHost && mpConnections[tradeState.partnerId]) { try { mpConnections[tradeState.partnerId].send(payload); } catch(e){} }
+            else { sendToAllPeers(payload); }
+        }
+
+        function handleTradeNetworkMessage(fromPeerId, data) {
+            if (data.type === 'trade_invite') {
+                if (tradeState && tradeState.partnerId !== fromPeerId) { return; } // 已在忙，忽略
+                tradeState = { partnerId: fromPeerId, partnerName: data.fromName, myOffer: { gold: 0, items: [] }, theirOffer: { gold: 0, items: [] }, myReady: false, theirReady: false };
+                openTradeModalUI();
+                printLog(`🤝 ${data.fromName} 向你發起了交易邀請！`);
+                return;
+            }
+            if (!tradeState || tradeState.partnerId !== fromPeerId) return; // 不是目前交易對象的訊息，忽略
+            if (data.type === 'trade_update') {
+                tradeState.theirOffer = data.offer; tradeState.theirReady = false;
+                renderTradeUI();
+            } else if (data.type === 'trade_confirm') {
+                tradeState.theirReady = data.ready;
+                renderTradeUI();
+                if (tradeState.myReady && tradeState.theirReady) finalizeTrade();
+            } else if (data.type === 'trade_cancel') {
+                printLog(`❌ ${tradeState.partnerName} 取消了交易`);
+                closeTradeModalUI();
+            }
+        }
+
+        function openTradeModalUI() {
+            document.getElementById('tradePartnerName').innerText = tradeState.partnerName;
+            document.getElementById('tradeModal').style.display = 'flex';
+            document.getElementById('tradeMyGoldInput').value = 0;
+            document.getElementById('tradeMyGoldInput').max = player.gold;
+            renderTradeUI();
+        }
+        function closeTradeModalUI() { document.getElementById('tradeModal').style.display = 'none'; tradeState = null; }
+
+        function cancelTrade(notify) {
+            if (notify && tradeState) sendTradeMsg('trade_cancel', {});
+            closeTradeModalUI();
+        }
+
+        function onTradeMyGoldChange() {
+            if (!tradeState) return;
+            let g = parseInt(document.getElementById('tradeMyGoldInput').value, 10) || 0;
+            g = Math.max(0, Math.min(g, player.gold));
+            tradeState.myOffer.gold = g; tradeState.myReady = false;
+            pushTradeUpdate(); renderTradeUI();
+        }
+
+        function toggleMyTradeItem(idx) {
+            if (!tradeState) return;
+            const pos = tradeState.myOffer.items.indexOf(idx);
+            if (pos >= 0) tradeState.myOffer.items.splice(pos, 1);
+            else tradeState.myOffer.items.push(idx);
+            tradeState.myReady = false;
+            pushTradeUpdate(); renderTradeUI();
+        }
+
+        function pushTradeUpdate() {
+            sendTradeMsg('trade_update', { offer: tradeState.myOffer });
+        }
+
+        function toggleTradeReady() {
+            if (!tradeState) return;
+            tradeState.myReady = !tradeState.myReady;
+            sendTradeMsg('trade_confirm', { ready: tradeState.myReady });
+            renderTradeUI();
+            if (tradeState.myReady && tradeState.theirReady) finalizeTrade();
+        }
+
+        function renderTradeUI() {
+            if (!tradeState) return;
+            // 我方物品清單（從背包選擇，已選取的反白）
+            const myListEl = document.getElementById('tradeMyItemList');
+            myListEl.innerHTML = inventory.map((it, idx) => {
+                const selected = tradeState.myOffer.items.includes(idx);
+                return `<div class="trade-item-row" style="${selected ? 'outline:1px solid #66ff66;' : ''}" onclick="toggleMyTradeItem(${idx})">
+                    <span>${it.emoji} ${escapeHtml(it.name)}</span><span>${selected ? '✅' : ''}</span></div>`;
+            }).join('') || '<div style="font-size:9px;color:#888;text-align:center;">背包是空的</div>';
+
+            // 對方物品清單（僅顯示對方提出的數量與圖示概略，因實際資料保留在對方端）
+            const theirListEl = document.getElementById('tradeTheirItemList');
+            theirListEl.innerHTML = tradeState.theirOffer.items.length
+                ? `<div style="font-size:10px;text-align:center;">🎁 物品 x${tradeState.theirOffer.items.length}</div>`
+                : '<div style="font-size:9px;color:#888;text-align:center;">尚未提出物品</div>';
+
+            document.getElementById('tradeTheirGoldText').innerText = tradeState.theirOffer.gold || 0;
+
+            const readyBtn = document.getElementById('tradeReadyBtn');
+            readyBtn.className = 'sys-btn' + (tradeState.myReady ? ' ready-on' : '');
+            readyBtn.innerText = tradeState.myReady ? '✅ 已準備（點擊取消）' : '✅ 準備好';
+
+            const statusEl = document.getElementById('tradeStatusRow');
+            if (tradeState.myReady && !tradeState.theirReady) statusEl.innerText = '⏳ 等待對方準備...';
+            else if (!tradeState.myReady && tradeState.theirReady) statusEl.innerText = `⏳ ${tradeState.partnerName} 已準備，等待你確認...`;
+            else if (tradeState.myReady && tradeState.theirReady) statusEl.innerText = '🎉 雙方已準備，交易結算中...';
+            else statusEl.innerText = '選擇要交易的物品與金幣，雙方都按下「準備好」即可成交';
+        }
+
+        // 雙方都按下準備後，各自在本機端結算自己這一側的損益（去除自己給出的，加上自己收到的金幣承諾）
+        // 注意：採輕量信任模式，適合朋友間合作冒險；正式商業環境建議改為房主端集中驗證裁決。
+        function finalizeTrade() {
+            if (!tradeState) return;
+            const myOffer = tradeState.myOffer;
+            // 扣除我方提供的金幣與物品
+            player.gold -= myOffer.gold;
+            const sortedIdx = [...myOffer.items].sort((a,b) => b - a);
+            sortedIdx.forEach(idx => { inventory.splice(idx, 1); });
+            // 收到對方承諾給的金幣（物品因為是 P2P 信任模式，無法跨端傳送實際物件資料，故僅交換金幣與背包格位釋出）
+            player.gold += tradeState.theirOffer.gold;
+            updateStatsUI(); renderInventoryUI();
+            printLog(`🎉 與 ${tradeState.partnerName} 的交易已完成！`);
+            broadcastSystemChat(`${myNickname} 與 ${tradeState.partnerName} 完成了一筆交易`);
+            closeTradeModalUI();
+        }
+
+        // 視窗關閉前提醒：若仍在交易中，告知對方取消（盡力而為，不保證送達）
+        window.addEventListener('beforeunload', () => { if (tradeState) sendTradeMsg('trade_cancel', {}); });
+
+        // ============================================================
+        // 🎵 背景配樂模組（使用開源 Tone.js 即時合成演奏，無版權疑慮，可無限循環）
+        // 營地與地下城使用同一套輕快旋律與和聲，僅在進入地下城時把節拍（BPM）加快，營造緊湊的冒險感
+        // ============================================================
+        let bgmStarted = false;
+        let bgmMuted = false;
+        let bgmMasterGain = null;
+        let bgmCurrentZone = 'town'; // 'town' | 'dungeon'，用來避免重複觸發切換
+        let bgmAudioUnlocked = false; // 是否已在使用者點擊的當下成功解鎖瀏覽器音訊權限
+
+        // 🔓 必須在按鈕 onclick 的「同步」流程內呼叫，不能放在 async/await 或網路回呼裡，
+        // 否則會失去「使用者手勢」資格，被瀏覽器靜音政策擋下，導致完全聽不到聲音。
+        function unlockBgmAudio() {
+            if (bgmAudioUnlocked) return;
+            bgmAudioUnlocked = true;
+            try {
+                if (Tone.context.state !== 'running') { Tone.context.resume(); }
+                Tone.start();
+            } catch (e) { console.warn('音訊解鎖失敗：', e); }
+        }
+
+        async function startBgm() {
+            if (bgmStarted) return;
+            bgmStarted = true;
+            try {
+                unlockBgmAudio();
+                await Tone.start();
+                // 保險起見，再次確認 AudioContext 真的已經是 running 狀態
+                if (Tone.context.state !== 'running') { await Tone.context.resume(); }
+
+                bgmMasterGain = new Tone.Gain(0.85).toDestination();
+                buildAdventureTheme(bgmMasterGain);
+
+                Tone.Transport.bpm.value = BPM_TOWN;
+                Tone.Transport.start();
+                updateMusicButtonLabel();
+                console.log('🎵 BGM 已啟動，AudioContext 狀態：', Tone.context.state);
+            } catch (e) {
+                console.warn('BGM 啟動失敗（可能瀏覽器尚未允許音訊）：', e);
+                bgmStarted = false;
+            }
+        }
+
+        // --- 🌿 冒險主題：輕快活潑的五聲音階旋律，營地與地城共用，僅靠節拍快慢做出氛圍差異 ---
+        function buildAdventureTheme(outputGain) {
+            const reverb = new Tone.Reverb({ decay: 2.2, wet: 0.22 }).connect(outputGain);
+
+            // 主旋律：撥弦音色，音域提高一個八度、節奏為 8 分音符，輕快活潑
+            const pluckSynth = new Tone.PluckSynth({ attackNoise: 0.7, dampening: 4500, resonance: 0.92, volume: -2 }).connect(reverb);
+            const melody = ['C5','E5','G5','A5','C6','A5','G5','E5', 'D5','F5','A5','C6','D6','C6','A5','F5'];
+            let melIdx = 0;
+            new Tone.Loop((time) => {
+                const note = melody[melIdx % melody.length];
+                pluckSynth.triggerAttack(note, time);
+                melIdx++;
+            }, '8n').start(0);
+
+            // 跳動的低音貝斯線，增加輕快的節奏感
+            const bassSynth = new Tone.Synth({
+                oscillator: { type: 'triangle' }, envelope: { attack: 0.01, decay: 0.15, sustain: 0.1, release: 0.2 }, volume: -8
+            }).connect(reverb);
+            const bassLine = ['C3','C3','G2','G2','A2','A2','F2','G2'];
+            let bassIdx = 0;
+            new Tone.Loop((time) => {
+                bassSynth.triggerAttackRelease(bassLine[bassIdx % bassLine.length], '8n', time);
+                bassIdx++;
+            }, '4n').start(0);
+
+            // 柔和墊底和聲（弦樂感）
+            const padSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: 'sine' }, envelope: { attack: 0.8, decay: 0.4, sustain: 0.6, release: 1.8 }, volume: -12
+            }).connect(reverb);
+            const chords = [['C4','E4','G4'], ['A3','C4','E4'], ['F3','A3','C4'], ['G3','B3','D4']];
+            let chordIdx = 0;
+            new Tone.Loop((time) => {
+                padSynth.triggerAttackRelease(chords[chordIdx % chords.length], '1m', time);
+                chordIdx++;
+            }, '1m').start(0);
+
+            // 輕快的高音點綴（風鈴感）
+            const bellSynth = new Tone.FMSynth({ harmonicity: 3, modulationIndex: 4, envelope:{attack:0.01, decay:0.5, sustain:0, release:0.8}, volume: -14 }).connect(reverb);
+            const bellNotes = ['E6','G6','C7','A6'];
+            new Tone.Loop((time) => {
+                if (Math.random() < 0.6) bellSynth.triggerAttackRelease(bellNotes[Math.floor(Math.random()*bellNotes.length)], '16n', time);
+            }, '2n').start('1m');
+        }
+
+        // 依玩家目前所在樓層（營地 vs 地下城），切換節拍快慢；旋律與和聲完全共用同一套
+        const BPM_TOWN = 128;    // 🌿 營地：輕快節奏
+        const BPM_DUNGEON = 168; // 🕯️ 地下城：同一首歌但節拍加快，營造緊湊的冒險感
+        function updateBgmZone() {
+            if (!bgmStarted) return;
+            const zone = player.currentLayer === 0 ? 'town' : 'dungeon';
+            if (zone === bgmCurrentZone) return;
+            bgmCurrentZone = zone;
+            const fadeTime = 1.5;
+            Tone.Transport.bpm.rampTo(zone === 'town' ? BPM_TOWN : BPM_DUNGEON, fadeTime);
+        }
+
+        function toggleBgmMute() {
+            if (!bgmStarted) { startBgm(); return; }
+            bgmMuted = !bgmMuted;
+            if (bgmMasterGain) bgmMasterGain.gain.rampTo(bgmMuted ? 0 : 0.85, 0.4);
+            updateMusicButtonLabel();
+        }
+        function updateMusicButtonLabel() {
+            const btn = document.getElementById('musicToggleBtn');
+            if (btn) btn.innerText = bgmMuted ? '🔇 背景音樂：靜音' : '🎵 背景音樂：開啟';
+        }
+
+        updateStatsUI(); animate();
+    </script>
+</body>
+</html>
